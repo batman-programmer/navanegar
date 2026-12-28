@@ -60,7 +60,7 @@ class Native:
             if "char" in arg:
                 if "vad" in arg: return b"/models/silero_vad.onnx"
                 if idx==0: return f"/models/{lang}.tzf".encode()
-                if "lang" in arg or "code" in arg: return b"fa" if lang=="fa" else b"fa,en"
+                if "lang" in arg or "code" in arg: return b"fa"  # file_new accepts one primary language, also for en-fa
                 return None
             if "*" in arg: return None
             return 4 if "beam" in arg else 1 if "thread" in arg else 0
