@@ -1,7 +1,8 @@
 "use client"
 import {useEffect,useState,useRef} from "react"
 import {Moon,Sun,LogIn,CloudUpload,ShieldCheck,AudioLines,FileText,ArrowLeft,Clock3,Download,PenLine,Check,X,ChevronDown,LogOut,Plus,Languages,Music2,Music,Headphones,Menu} from "lucide-react"
-import {api,fa,en,num,go,date,clock,send,states,Job,Profile} from "./common"
+import {api,fa,en,num,go,date,clock,states,Job,Profile} from "./common"
+import {ProjectView,Recent,upload} from "./projects"
 import Editor from "./editor"
 
 function Artwork(){
@@ -22,6 +23,7 @@ export default function Page(){
  const [next,T]=useState("dashboard"),[busy,B]=useState(false),[lang,L]=useState("fa")
  const [progress,U]=useState(-1),[drag,G]=useState(false),[phone,H]=useState(""),[code,C]=useState("")
  const [choice,Q]=useState(""),[jobs,J]=useState<Job[]>(),picker=useRef<HTMLInputElement>(null)
+ const [items,I]=useState([])
  const [page,id]=route.split("/")
  const user=profile?.user,plans:Profile["plans"]=profile?.plans||{}
  const quotes=profile?.quotes
@@ -42,16 +44,16 @@ export default function Page(){
  },[])
  useEffect(()=>{
  if(!profile)return
- if(["dashboard","editor","upload"].includes(page)&&!user&&location.hash==="#"+route){T(route);go("login")}
+ if(["dashboard","editor","upload","project"].includes(page)&&!user&&location.hash==="#"+route){T(route);go("login")}
  },[route,profile])
  useEffect(()=>{
  if(!user||page!=="dashboard")return
  let active=true,t:ReturnType<typeof setTimeout>
  async function poll(){
  try{
- const files:Job[]=await api("jobs")
- if(active){J(files);if(files.some(j=>!["ready","failed"].includes(j.state)))t=setTimeout(poll,2000)
- else await refresh()}
+ const files:Job[]=await api("jobs"),projects=await api("projects")
+ if(active){J(files);I(projects);await refresh();if(projects.some((x:Job)=>["pending","scanning","active"].includes(x.state))||files.some(j=>!["ready","failed"].includes(j.state)))t=setTimeout(poll,2000)
+ }
  }catch(e){if(active)fail(e)}
  }
  poll();return()=>{active=false;clearTimeout(t)}
@@ -60,8 +62,8 @@ export default function Page(){
  function select(f?:File){
  if(!f||busy)return
  E("")
- if(!f.size||f.size>104857600||!/\.(wav|mp3|mp4|m4a|mov|aac|ogg|webm|flac|mkv)$/i.test(f.name)){
- E("یک فایل صوتی یا ویدیویی معتبر تا ۱۰۰ مگابایت انتخاب کنید.");return
+ if(!f.size||f.size>34359738368||!/\.(wav|mp3|mp4|m4a|mov|aac|ogg|webm|flac|mkv)$/i.test(f.name)){
+ E("یک فایل صوتی یا ویدیویی معتبر تا ۳۲ گیگابایت انتخاب کنید.");return
  }
  F(f);enter("upload")
  }
@@ -74,12 +76,12 @@ export default function Page(){
  <div className="dropframe"><div className={"drop "+(drag?"drag":"")} onDragOver={e=>{e.preventDefault();G(true)}} onDragLeave={()=>G(false)} onDrop={e=>{e.preventDefault();G(false);select(e.dataTransfer.files[0])}}>
  <Artwork/><h2>فایل صوتی یا ویدیویی را اینجا رها کنید</h2>
  <button className="primary" onClick={()=>picker.current?.click()}><CloudUpload/>انتخاب فایل</button>
- <div className="formats"><bdi>MP3، WAV، M4A، MP4</bdi><i/>تا ۱۰۰ مگابایت و ۳۰ دقیقه</div>
+ <div className="formats"><bdi>MP3، WAV، M4A، MP4</bdi><i/>تا ۳۲ گیگابایت و ۲۰۰ ساعت · ۱۰ دقیقه هدیهٔ شروع</div>
  </div></div>
  <p className="privacy"><ShieldCheck size={17}/>فایل‌ها روی سرور این نسخه پردازش می‌شوند. از فایل حساس استفاده نکنید.</p></>
  const pricing=<section className="wide center"><h2>تعرفه‌های ماهانه</h2><p>پرداخت آزمایشی است و هیچ مبلغی برداشت نمی‌شود.</p>
  <div className="prices">{Object.entries(plans).map(([key,[label,min,price]])=><article key={key} className={"card "+(key==="pro"?"special":"")}>
- <h3>{label}</h3><p>{num(min)} دقیقه تبدیل</p><strong>{quotes?.[key]?.offer?<><del className="block text-sm opacity-60">{num(price)}</del><span>{num(quotes[key].amount)} تومان</span><small className="block">{quotes[key].title}</small></>:price?num(price)+" تومان":"بدون هزینه"}</strong>
+ <h3>{label}</h3><p>{num(min)} دقیقه {price?"تبدیل":"فقط برای شروع"}</p><strong>{quotes?.[key]?.offer?<><del className="block text-sm opacity-60">{num(price)}</del><span>{num(quotes[key].amount)} تومان</span><small className="block">{quotes[key].title}</small></>:price?num(price)+" تومان":"بدون هزینه"}</strong>
  <button className={key==="pro"?"primary":"outline"} disabled={!!user&&!price} onClick={()=>{
  if(!price)enter("dashboard")
  else if(page!=="pricing")go("pricing/"+key)
@@ -96,7 +98,7 @@ export default function Page(){
  <div className="grid gap-5 md:grid-cols-3">{["فایل را انتخاب کنید","متن را با صدا مرور کنید","متن یا زیرنویس را بگیرید"].map((v,i)=><article className="card" key={i}><time>{fa("۰"+(i+1))}</time><h3>{v}</h3></article>)}</div>
  <div className="benefits">{[Languages,Headphones,Download].map((Icon,i)=><div key={i}><Icon/>{["فارسی و گفتار ترکیبی انگلیسی","پخش هماهنگ با هر بخش","خروجی TXT و SRT"][i]}</div>)}</div></section>
  {pricing}
- <section id="faq"><h2>سؤالات متداول</h2>{[["چطور فایل ویدیویی را به متن تبدیل کنم؟","فایل MP4 یا MOV را انتخاب کنید. فقط صدای آن برای تبدیل و پخش نگه داشته می‌شود."],["دقیقه‌ها چطور محاسبه می‌شوند؟","مدت واقعی صدا بعد از تبدیل موفق از اعتبار کم می‌شود. فایل ناموفق هزینه‌ای ندارد."],["فایل من کجا ذخیره می‌شود؟","صدا و متن روی سرور اجراکنندهٔ برنامه ذخیره می‌شوند. از فایل حساس برای آزمایش استفاده نکنید."]].map(([q,a])=><details key={q}><summary>{q}<ChevronDown/></summary><p>{a}</p></details>)}</section></>
+ <section id="faq"><h2>سؤالات متداول</h2>{[["چطور فایل ویدیویی را به متن تبدیل کنم؟","فایل MP4 یا MOV را انتخاب کنید. اصل فایل تا تکمیل تبدیل یا ۷ روز بعد از آخرین فعالیت می‌ماند و برای پخش بخش‌ها صدا نگهداری می‌شود."],["دقیقه‌ها چطور محاسبه می‌شوند؟","مدت واقعی صدا بعد از تبدیل موفق از اعتبار کم می‌شود. اعتبار بخش ناموفق باقی می‌ماند."],["فایل من کجا ذخیره می‌شود؟","صدا و متن روی سرور اجراکنندهٔ برنامه ذخیره می‌شوند. از فایل حساس برای آزمایش استفاده نکنید."]].map(([q,a])=><details key={q}><summary>{q}<ChevronDown/></summary><p>{a}</p></details>)}</section></>
  return <div className={dark?"theme dark":"theme"}>
  <header><div className="shell row"><Brand/>
  <nav className={menu?"open":""} onClick={()=>M(false)}><a href="#steps">نحوه کار</a><a href="#sample">نمونه خروجی</a><a href="#pricing">تعرفه‌ها</a><a href="#faq">سؤالات متداول</a></nav>
@@ -122,10 +124,14 @@ export default function Page(){
  :page==="dashboard"?user&&<section><div className="row"><h1>داشبورد</h1><button disabled={busy} onClick={()=>act(async()=>{await api("logout",{});J(undefined);F(undefined);P({...profile!,user:null});go("home")})}>خروج<LogOut/></button></div>
  <div className="card row wrap"><div><h3>اشتراک {plans[user.plan][0]}</h3><p>{num(Math.floor(user.left_ms/600)/100)} دقیقه باقی‌مانده · تا {date(user.expires)}</p><a href="#pricing">تغییر اشتراک</a></div>
  <a className="primary" href="#upload"><Plus/>فایل جدید</a></div>
- <h2 className="mt-10">فایل‌های اخیر</h2><div className="card">{!jobs?"در حال دریافت…":!jobs.length?"هنوز فایلی ندارید. با «فایل جدید» شروع کنید.":jobs.map(j=><a className="row job" key={j.id} href={"#editor/"+j.id}><div><bdi>{j.name}</bdi><small>{date(j.created)} {j.duration?clock(j.duration):""}</small></div><time>{states[j.state]} {j.state==="running"?fa(j.progress)+"٪":""}</time></a>)}</div></section>
+ {user.left_ms<=120000&&<p role="status">{user.left_ms?"حداکثر ۲ دقیقه اعتبار دارید.":"اعتبار تبدیل تمام شده است."} <a href="#pricing">افزایش اعتبار</a></p>}
+ {user.expires*1000-Date.now()<3*86400000&&user.left_ms>0&&<p role="status">اعتبار شما تا {date(user.expires)} معتبر است.</p>}
+ <h2 className="mt-10">فایل‌های اخیر</h2><div className="card">{!jobs?"در حال دریافت…":!jobs.length&&!items.length?"هنوز فایلی ندارید. با «فایل جدید» شروع کنید.":<><Recent items={items}/>{jobs.map(j=><a className="row job" key={j.id} href={"#editor/"+j.id}><div><bdi>{j.name}</bdi><small>{date(j.created)} {j.duration?clock(j.duration):""}</small></div><time>{states[j.state]} {j.state==="running"?fa(j.progress)+"٪":""}</time></a>)}</>}</div></section>
  :page==="upload"?user&&<section className="center"><h1>بارگذاری فایل</h1>{!file?drop:<div className="card upload"><AudioLines/><h3><bdi>{file.name}</bdi></h3><p>{num(file.size/1048576)} مگابایت</p>
  <label>زبان گفتار<select value={lang} disabled={busy} onChange={e=>L(e.target.value)}><option value="fa">فارسی</option><option value="en-fa">فارسی و انگلیسی</option></select></label>
- {busy?<><progress value={progress} max="100"/><p role="status">بارگذاری {fa(progress)}٪</p></>:<><button className="primary" onClick={()=>act(async()=>{U(0);const k=await send(file,lang,U);F(undefined);go("editor/"+k)})}>شروع تبدیل<ArrowLeft/></button><button onClick={()=>F(undefined)}><X/>تغییر فایل</button></>}</div>}</section>
+ <p>ارسال و بررسی مدت رایگان است. قبل از تبدیل، مبلغ را می‌بینید. تا پایان ارسال صفحه را باز نگه دارید.</p>
+ {busy?<><progress value={progress} max="100"/><p role="status">بارگذاری {fa(progress)}٪</p></>:<><button className="primary" onClick={()=>act(async()=>{U(0);const k=await upload(file,lang,U);F(undefined);go("project/"+k)})}>ارسال و بررسی هزینه<ArrowLeft/></button><button onClick={()=>F(undefined)}><X/>تغییر فایل</button></>}</div>}</section>
+ :page==="project"?user&&<ProjectView key={id} id={id}/>
  :page==="editor"?user&&<Editor key={id} id={id}/>:home}
  </main><footer className="row shell"><Brand/><a href="/admin/">مدیریت</a><small>نسخهٔ آزمایشی · فقط برای تست خصوصی</small><a href="#pricing">تعرفه‌ها</a></footer>
  </div>
