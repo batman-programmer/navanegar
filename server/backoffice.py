@@ -96,7 +96,7 @@ def manage(d,role,owner,action,value):
         d.execute("DELETE FROM locked WHERE owner=?",(owner,))
     if action in ("minutes","days","plan"):
         if u["expires"]<=s.now():
-            d.execute("UPDATE users SET plan='free',left_ms=1800000,expires=? WHERE id=?",(s.now()+s.MONTH,owner))
+            d.execute("UPDATE users SET plan='free',left_ms=0,expires=? WHERE id=?",(s.now()+s.MONTH,owner))
         if action=="plan":
             if value not in s.PLANS:raise Problem("طرح نامعتبر است.")
             d.execute("UPDATE users SET plan=?,left_ms=?,expires=? WHERE id=?",
@@ -167,7 +167,7 @@ def report(d,days):
 
 QUERIES={
 "users":"""SELECT u.id,u.phone,CASE WHEN u.expires<=:now THEN 'free' ELSE u.plan END plan,
- CASE WHEN u.expires<=:now THEN 1800000 ELSE u.left_ms END left_ms,u.expires,l.owner IS NOT NULL blocked,
+ CASE WHEN u.expires<=:now THEN 0 ELSE u.left_ms END left_ms,u.expires,l.owner IS NOT NULL blocked,
  (SELECT count(*) FROM jobs WHERE owner=u.id) files,(SELECT COALESCE(sum(amount),0) FROM payments WHERE owner=u.id) total,
  (SELECT max(ts) FROM events WHERE owner=u.id AND action='ورود کاربر') last_seen
  FROM users u LEFT JOIN locked l ON l.owner=u.id WHERE phone LIKE :q AND

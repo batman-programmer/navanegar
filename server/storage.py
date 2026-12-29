@@ -6,7 +6,7 @@ from media import Problem
 
 ROOT=Path(os.environ.get("DATA","/data"))
 MAX=100*1024**2
-PLANS={"free":("رایگان",30,0),"basic":("پایه",180,99000),
+PLANS={"free":("رایگان",10,0),"basic":("پایه",180,99000),
        "pro":("حرفه‌ای",600,249000),"org":("سازمانی",1800,599000)}
 MONTH=86400*30
 now=lambda:int(time.time())
@@ -39,12 +39,14 @@ def init():
 
         import backoffice
         backoffice.init(d)
+        import projects
+        projects.init(d)
 
 def login(phone):
     import backoffice as b
     token=secrets.token_urlsafe(32)
     with db() as d:
-        d.execute("INSERT OR IGNORE INTO users VALUES(?,?,'free',?,?)",(uid(),phone,1800000,now()+MONTH))
+        d.execute("INSERT OR IGNORE INTO users VALUES(?,?,'free',?,?)",(uid(),phone,600000,now()+MONTH))
         owner=d.execute("SELECT id FROM users WHERE phone=?",(phone,)).fetchone()[0]
         b.check(d,owner)
         b.event(d,"user","ورود کاربر",owner)
@@ -57,7 +59,7 @@ def account(token):
         row=d.execute("SELECT owner FROM sessions WHERE token=? AND expires>?",(digest(token),now())).fetchone()
         if not row: return None
         owner=row[0]
-        d.execute("UPDATE users SET plan='free',left_ms=1800000,expires=? WHERE id=? AND expires<=?",(now()+MONTH,owner,now()))
+        d.execute("UPDATE users SET plan='free',left_ms=0,expires=? WHERE id=? AND expires<=?",(now()+MONTH,owner,now()))
         return dict(d.execute("SELECT * FROM users WHERE id=?",(owner,)).fetchone())
 
 def purchase(owner,plan,key,expected=None):
@@ -93,9 +95,12 @@ def finish(job,ms,rows):
         updated=d.execute("UPDATE jobs SET state='ready',duration=?,rows_json=?,progress=100 WHERE id=? AND owner=? AND state='running'",
                           (ms,json.dumps(rows,ensure_ascii=False),job["id"],job["owner"]))
         if updated.rowcount!=1: raise Problem("وضعیت فایل تغییر کرد.")
-        if not d.execute("UPDATE users SET left_ms=left_ms-? WHERE id=? AND left_ms>=? AND expires>?",
+        if rows and not d.execute("UPDATE users SET left_ms=left_ms-? WHERE id=? AND left_ms>=? AND expires>?",
                          (ms,job["owner"],ms,now())).rowcount:
             raise Problem("اعتبار کافی نیست. تعرفه‌ها را بررسی کنید و فایل را دوباره بفرستید.")
+
+        import projects
+        projects.complete(d,job,ms)
 
 def edit(owner,key,version,texts):
     with db() as d:
