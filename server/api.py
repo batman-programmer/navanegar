@@ -6,6 +6,8 @@ from fastapi import FastAPI,Request,Response,HTTPException,Depends
 from fastapi.responses import FileResponse,JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel,Field,ConfigDict
+import projects as p
+from fastapi.responses import StreamingResponse
 import storage as s
 import admin,backoffice as b
 space=os.getenv('CODESPACE_NAME','')
@@ -46,7 +48,7 @@ async def protect(req:Request,next_call):
         return error(403,"فقط روی رایانه محلی باز کنید.")
     path=req.url.path
     if path.startswith("/api/"):
-        if not limit(req.client.host,240):
+        if not limit(req.client.host,900):
             return error(429,"یک دقیقه صبر کنید و دوباره تلاش کنید.")
         if req.method not in ("GET","HEAD"):
             origins={"http://"+host} if host!=cloud else set()
@@ -55,7 +57,7 @@ async def protect(req:Request,next_call):
             if req.headers.get("origin") not in origins or req.headers.get("x-nevis")!="1":
                 return error(403,"از همین سایت درخواست بفرستید.")
             size=req.headers.get("content-length","")
-            if not size.isdigit() or len(size)>10 or int(size)>(s.MAX if path=="/api/jobs" else 2_000_000):
+            if not size.isdigit() or len(size)>10 or int(size)>(p.CHUNK if path.endswith("/chunk") else 2_000_000):
                 return error(413,"حجم درخواست بیش از حد است.")
     res=await next_call(req)
     res.headers.update({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY",
@@ -124,34 +126,72 @@ def pay(data:Pay,owner=Depends(user)):
 @app.get("/api/jobs")
 def jobs(owner=Depends(user)):
     with s.db() as d:
-        return [dict(row) for row in d.execute("SELECT id,name,created,state,progress,duration FROM jobs WHERE owner=? ORDER BY created DESC LIMIT 50",(owner,))]
+        return [dict(row) for row in d.execute("SELECT id,name,created,state,progress,duration FROM jobs WHERE owner=? AND id NOT IN (SELECT job FROM parts) ORDER BY created DESC LIMIT 50",(owner,))]
 
-@app.post("/api/jobs")
-async def upload(req:Request,lang:Literal["fa","en-fa"]="fa",owner=Depends(user)):
-    from urllib.parse import unquote
-    name=unquote(req.headers.get("x-name",""))
-    if not re.fullmatch(r"[^/\\\x00-\x1f\u202a-\u202e]{1,160}\.(mp3|wav|ogg|flac|m4a|mp4|webm|mkv|aac|mov)",name,re.I):
-        raise Problem("نام یا پسوند معتبر نیست. فایل MP3 یا WAV انتخاب کنید.")
-    key=s.reserve(owner,name,lang)
-    path=s.ROOT/key
-    total=0
-    try:
-        async with asyncio.timeout(180):
-            with path.open("xb") as f:
-                async for block in req.stream():
-                    total+=len(block)
-                    if total>s.MAX: raise Problem("حداکثر حجم ۱۰۰ مگابایت است.")
-                    f.write(block)
-        if not total: raise Problem("فایل خالی است.")
-        with s.db() as d:
-            b.check(d,owner)
-            d.execute("UPDATE jobs SET state='queued' WHERE id=?",(key,))
-            b.event(d,"user","ارسال فایل",owner,key)
-    except BaseException:
-        path.unlink(missing_ok=True)
-        with s.db() as d: d.execute("DELETE FROM jobs WHERE id=? AND state='upload'",(key,))
-        raise
-    return {"id":key}
+class NewProject(Model):
+    name:str=Field(max_length=166)
+    size:int=Field(gt=0,le=p.MAX_BYTES)
+    lang:Literal["fa","en-fa"]
+
+class Confirm(Model):
+    cursor:int=Field(ge=0)
+    left:int=Field(ge=0)
+    cost:int=Field(ge=0)
+    full:bool
+
+@app.post("/api/projects")
+def create(data:NewProject,owner=Depends(user)):
+    if not re.fullmatch(r"[^/\\\x00-\x1f\u202a-\u202e]{1,160}\.(mp3|wav|ogg|flac|m4a|mp4|webm|mkv|aac|mov)",data.name,re.I):
+        raise Problem("نام یا نوع فایل معتبر نیست. نام کوتاه و پسوند صوتی انتخاب کنید.")
+    return {"id":p.create(owner,data.name,data.lang,data.size)}
+
+@app.put("/api/projects/{key}/chunk")
+async def chunk(key:UUID,offset:int,req:Request,owner=Depends(user)):
+    data=await req.body()
+    return {"received":await asyncio.to_thread(p.append,owner,str(key),offset,data)}
+
+@app.get("/api/projects")
+def projects(owner=Depends(user)):
+    with s.db() as d:
+        return b.rows(d,"SELECT * FROM projects WHERE owner=? ORDER BY updated DESC,rowid DESC",(owner,))
+
+@app.get("/api/projects/{key}")
+def detail(key:UUID,owner=Depends(user)):
+    with s.db() as d:
+        item=p.get(d,owner,str(key))
+        parts=b.rows(d,"""SELECT j.id,j.state,j.progress,a.offset,a.length FROM parts a JOIN jobs j ON a.job=j.id
+                  WHERE a.project=? AND j.owner=? AND j.state!='failed' ORDER BY a.offset""",(str(key),owner))
+        return {**item,**p.estimate(d,item),"parts":parts}
+
+@app.post("/api/projects/{key}/start")
+def start(key:UUID,data:Confirm,owner=Depends(user)):
+    p.start(owner,str(key),**data.model_dump())
+    return {"ok":True}
+
+@app.post("/api/projects/{key}/cancel")
+def cancel(key:UUID,owner=Depends(user)):
+    with s.db() as d:
+        item=p.get(d,owner,str(key))
+        if item['state']!='upload':raise Problem('ارسال قبلاً تکمیل شده است.')
+        (s.ROOT/str(key)).unlink(missing_ok=True)
+        d.execute("DELETE FROM projects WHERE id=?",(str(key),))
+    return {"ok":True}
+
+@app.get("/api/projects/{key}/download/{fmt}")
+def combined(key:UUID,fmt:Literal["txt","srt"],owner=Depends(user)):
+    with s.db() as d:
+        item=p.get(d,owner,str(key))
+        if not item['cursor']:raise Problem("هنوز بخشی آماده نیست.")
+        ids=b.rows(d,"SELECT a.job,a.offset FROM parts a JOIN jobs j ON a.job=j.id WHERE project=? AND j.owner=? AND state='ready' ORDER BY a.offset",(str(key),owner))
+    def stream():
+        i=0
+        for part in ids:
+            for r in json.loads(s.owned(owner,part['job'])['rows_json']):
+                i+=1
+                t=part['offset']
+                if fmt=='srt':yield f"{i}\n{p.stamp(t+r['start'])} --> {p.stamp(t+r['end'])}\n"
+                yield r['text']+('\n\n' if fmt=='srt' else '\n')
+    return StreamingResponse(stream(),media_type="text/plain",headers={"Content-Disposition":f'attachment; filename="navanegar.{fmt}"'})
 
 @app.get("/api/jobs/{key}")
 def status(j=Depends(job)):
@@ -167,6 +207,8 @@ def save(data:Edit,j=Depends(job)):
 @app.get("/api/jobs/{key}/audio")
 def audio(j=Depends(job)):
     if j["state"]!="ready": raise HTTPException(404)
+    mp3=s.ROOT/(j["id"]+".mp3")
+    if mp3.exists():return FileResponse(mp3,media_type="audio/mpeg")
     return FileResponse(s.ROOT/(j["id"]+".wav"),media_type="audio/wav")
 
 @app.get("/api/jobs/{key}/download/{fmt}")

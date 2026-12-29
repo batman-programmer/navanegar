@@ -18,21 +18,3 @@ export async function api(path:string,body?:unknown,method="POST"){
  if(!r.ok||!data)throw Error(typeof data?.detail==="string"?data.detail:"درخواست انجام نشد. ورودی و اتصال را بررسی کنید.")
  return data
 }
-export function send(file:File,lang:string,progress:(n:number)=>void){
- return new Promise<string>((resolve,reject)=>{
- const x=new XMLHttpRequest()
- x.open("POST","/api/jobs?lang="+lang)
- x.setRequestHeader("X-Name",encodeURIComponent(file.name))
- x.setRequestHeader("X-Nevis","1")
- x.responseType="json"
- x.upload.onprogress=e=>progress(Math.floor(100*e.loaded/file.size))
- x.timeout=190000
- x.onerror=x.ontimeout=()=>reject(Error("ارتباط قطع شد. دوباره تلاش کنید."))
- x.onload=()=>{
- if(x.status===401)go("login")
- if(x.status===200&&x.response?.id)resolve(x.response.id)
- else reject(Error(x.response?.detail||"ارسال نشد. فایل دیگری انتخاب کنید."))
- }
- x.send(file)
- })
-}

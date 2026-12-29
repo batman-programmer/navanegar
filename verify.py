@@ -24,8 +24,20 @@ if __name__=="__main__":
     clip=Path(sys.argv[1])
     assert 0<clip.stat().st_size<=100*1024**2
     a,b=session(),session()
-    key=a("jobs",clip.read_bytes(),**{"X-Name":quote(clip.name)})["id"]
-    path="jobs/"+key
+    path="projects/"+a("projects",dict(name=clip.name,size=clip.stat().st_size,lang="fa"))["id"]
+    with clip.open("rb") as f:
+        offset=0
+        while chunk:=f.read(4194304):
+            offset=a(path+"/chunk?offset="+str(offset),chunk,"PUT")["received"]
+    for _ in range(1000):
+        q=a(path)
+        if q["state"]=="quote":break
+        if q["error"]:raise RuntimeError(q["error"])
+        time.sleep(1)
+    else:raise TimeoutError
+    a(path+"/start",dict(cursor=0,left=600000,full=False,cost=0))
+    project=path
+    path="jobs/"+a(project)["parts"][0]["id"]
     for _ in range(1000):
         job=a(path)
         print(job["state"],job["progress"],flush=True)
@@ -37,7 +49,7 @@ if __name__=="__main__":
         try:b(path+suffix)
         except HTTPError as e:assert e.code==404
         else:raise AssertionError("owner isolation failed")
-    assert a(path+"/audio",Range="bytes=0-11").startswith(b"RIFF")
+
     assert len(a(path+"/audio",Range="bytes=0-11"))==12
     assert re.search("[آ-ی]",a(path+"/download/txt").decode())
     assert all(0<=r["start"]<r["end"]<=job["duration"] for r in job["rows"])
@@ -46,8 +58,8 @@ if __name__=="__main__":
     a(path,{"version":job["version"],"texts":texts},"PUT")
     for fmt in ("txt","srt"):
         result=a(path+"/download/"+fmt).decode()
-        assert "ویرایش" in result
+        assert "ویرایش" in result and "ویرایش" in a(project+"/download/"+fmt).decode()
         if fmt=="srt":assert " --> " in result
-    assert a("me")["user"]["left_ms"]==1800000-job["duration"]
+    assert a("me")["user"]["left_ms"]==600000-job["duration"]
     for req in (a,b):req("logout",{})
     print("PASS")

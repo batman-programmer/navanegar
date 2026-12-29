@@ -60,6 +60,7 @@ export default function Editor({id}:{id:string}){
  <div className="row wrap tools"><span role="status">{saving?"در حال ذخیره…":dirty?"تغییر ذخیره‌نشده":saved?"ذخیره شد":"متن آماده است"}</span>
  {dirty?<button disabled={saving} onClick={save}><Save/>ذخیره</button>:<div className="flex gap-3">{["TXT","SRT"].map(f=><a key={f} download className="outline" href={"/api/"+path+"/download/"+f.toLowerCase()}><Download/>{f}</a>)}</div>}</div></div>
  <p>برای شنیدن هر بخش، زمان آن را بزنید. ویرایش‌ها خودکار ذخیره می‌شوند.</p>
+ {!job.rows.length&&<p>در این بخش گفتاری شناسایی نشد. اعتباری کسر نشد.</p>}
  <div className="card lines">{job.rows.map((r,i)=><div className={ms>=r.start&&ms<r.end?"active":""} key={i}>
  <button onClick={()=>play(r.start)}><time>{clock(r.start)}</time></button>
  <textarea aria-label={"متن بخش "+fa(i+1)} rows={2} maxLength={1000} value={r.text} onChange={e=>{

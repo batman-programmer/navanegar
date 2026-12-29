@@ -7,11 +7,11 @@ RATE = 16000
 class Problem(Exception):
     pass
 
-def decode(source: Path, dest: Path):
+def decode(source: Path, dest: Path, start=0, length=None):
     # Restrict demuxers to standalone media. Never accept playlists.
     cmd = [os.getenv("FFMPEG","ffmpeg"), "-nostdin","-v","error","-xerror",
            "-protocol_whitelist","file","-format_whitelist","wav,mp3,flac,ogg,mov,matroska,webm,aac",
-           "-threads","1","-i",str(source),"-map","0:a:0","-vn","-t",str(LIMIT+1),
+           "-threads","1",*(["-ss",str(start/1000)] if start else []),"-i",str(source),"-map","0:a:0","-vn","-t",str(length/1000 if length else LIMIT+1),
            "-ac","1","-ar",str(RATE),"-f","wav","-c:a","pcm_s16le","-y",str(dest)]
     try:
         subprocess.run(cmd,stderr=subprocess.DEVNULL,check=True,timeout=150)
@@ -19,7 +19,7 @@ def decode(source: Path, dest: Path):
             samples=f.getnframes()
     except (subprocess.SubprocessError,wave.Error,EOFError):
         raise Problem("فایل صوتی خوانده نشد. یک فایل سالم MP3 یا WAV انتخاب کنید.")
-    if samples > LIMIT*RATE or samples < RATE//4:
+    if samples > LIMIT*RATE or samples < (1 if length else RATE//4):
         raise Problem("مدت صدا باید بین یک‌چهارم ثانیه و ۳۰ دقیقه باشد.")
     return samples
 

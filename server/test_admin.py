@@ -50,7 +50,7 @@ class Rules(unittest.TestCase):
         with s.db() as d:
             b.manage(d,"owner",self.a,"unblock",0)
             b.manage(d,"owner",self.a,"minutes",5)
-        self.assertEqual(s.account(s.login("09120000000"))["left_ms"],2100000)
+        self.assertEqual(s.account(s.login("09120000000"))["left_ms"],900000)
     def test_expiry(self):
         self.create([],90,starts=s.now()+20)
         self.create([self.b],80)

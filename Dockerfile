@@ -32,7 +32,7 @@ FROM python:3.12-slim-bookworm AS base
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN mkdir /data && chown 10001:10001 /data && chmod 700 /data
-COPY server/backoffice.py server/storage.py server/media.py ./
+COPY server/backoffice.py server/storage.py server/projects.py server/media.py ./
 
 FROM base AS worker
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*

@@ -8,7 +8,7 @@ const sections=[
  ["overview","نمای کلی",LayoutDashboard],["users","کاربران",Users],["offers","تخفیف‌ها",TicketPercent],
  ["sales","فروش",Wallet],["jobs","پردازش‌ها",AudioLines],["plans","تعرفه‌ها",Settings],["logs","رویدادها",History]
 ] as const
-const labels:Record<string,string>={owner:"مدیر",viewer:"گزارش‌خوان",user:"کاربر",all:"همهٔ طرح‌ها",basic:"پایه",pro:"حرفه‌ای",org:"سازمانی",free:"رایگان",blocked:"تعلیق",active:"فعال",...states}
+const labels:Record<string,string>={extra:"شارژ تکمیلی",owner:"مدیر",viewer:"گزارش‌خوان",user:"کاربر",all:"همهٔ طرح‌ها",basic:"پایه",pro:"حرفه‌ای",org:"سازمانی",free:"رایگان",blocked:"تعلیق",active:"فعال",...states}
 const filters:Record<string,string[]>={users:["active","blocked","basic","pro","org"],jobs:Object.keys(states),sales:["basic","pro","org"],logs:["owner","viewer","user"]}
 const titles:Record<string,string[]>={users:["شماره","اشتراک","تا تاریخ","دقیقه مانده","فایل","خرید آزمایشی","آخرین ورود","وضعیت"],sales:["زمان","شماره","طرح","قیمت اصلی","تخفیف","پرداخت آزمایشی","شناسه"],offers:["عنوان","مخاطب","طرح","تخفیف","از","تا","مصرف / سقف","سهم هر نفر","تخفیف مصرف‌شده","وضعیت"],jobs:["زمان","کاربر","مدل","وضعیت","مدت (دقیقه)","نتیجه","شناسه"],logs:["زمان","عامل","رویداد","شماره","جزئیات"]}
 const stamp=(t:number,short=false)=>t?new Date(t*1000).toLocaleString("fa-IR",{timeZone:"Asia/Tehran",dateStyle:"short",...(!short?{timeStyle:"short" as const}:{})}):"—"
