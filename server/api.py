@@ -7,6 +7,9 @@ from fastapi.responses import FileResponse,JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel,Field,ConfigDict
 import storage as s
+import admin,backoffice as b
+space=os.getenv('CODESPACE_NAME','')
+cloud=space+'-8080.app.github.dev' if re.fullmatch('[a-z0-9-]+',space) else None
 from media import Problem,export
 
 if os.getenv("APP_ENV")!="development":
@@ -18,6 +21,7 @@ with s.db() as d:
     d.execute("DELETE FROM jobs WHERE state='upload'")
 
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url="/api/openapi.json")
+app.include_router(admin.router)
 rates=defaultdict(deque)
 
 def limit(key,n,window=60):
@@ -38,14 +42,17 @@ async def invalid(_,exc):
 @app.middleware("http")
 async def protect(req:Request,next_call):
     host=req.headers.get("host")
-    if host not in ("localhost:8080","127.0.0.1:8080"):
+    if not host or host not in ("localhost:8080","127.0.0.1:8080",cloud):
         return error(403,"فقط روی رایانه محلی باز کنید.")
     path=req.url.path
     if path.startswith("/api/"):
         if not limit(req.client.host,240):
             return error(429,"یک دقیقه صبر کنید و دوباره تلاش کنید.")
         if req.method not in ("GET","HEAD"):
-            if req.headers.get("origin")!="http://"+host or req.headers.get("x-nevis")!="1":
+            origins={"http://"+host} if host!=cloud else set()
+            if cloud:origins.add("https://"+cloud)
+            if path=="/api/admin/login" and not limit("staff",12,120):return error(429,"دو دقیقه صبر کنید.")
+            if req.headers.get("origin") not in origins or req.headers.get("x-nevis")!="1":
                 return error(403,"از همین سایت درخواست بفرستید.")
             size=req.headers.get("content-length","")
             if not size.isdigit() or len(size)>10 or int(size)>(s.MAX if path=="/api/jobs" else 2_000_000):
@@ -76,33 +83,43 @@ class Login(Model):
 class Pay(Model):
     plan:Literal["basic","pro","org"]
     key:UUID
+    expected:int|None=Field(default=None,ge=0,le=10**9)
+    minutes:int|None=None
+    offer:UUID|None=None
 class Edit(Model):
     version:int=Field(ge=0,lt=2**31)
     texts:list[str]=Field(min_length=1,max_length=20000)
 
 @app.get("/api/me")
 def me(req:Request):
-    return {"user":s.account(token(req)),"plans":s.PLANS}
+    u=s.account(token(req))
+    with s.db() as d:
+        return {"user":u,"plans":b.plans(d),"quotes":{k:b.quote(d,u["id"] if u else "",k) for k in s.PLANS}}
 
 @app.post("/api/login")
 async def login(data:Login,req:Request,response:Response):
     if not limit(("ip",req.client.host),20,120) or not limit(("phone",data.phone),5,120):
         raise HTTPException(429,"دو دقیقه دیگر تلاش کنید.")
-    if data.code!="123456": raise HTTPException(400,"کد آزمایشی درست نیست.")
+    if data.code!="123456":
+        with s.db() as d:b.event(d,"user","ورود ناموفق کاربر")
+        raise HTTPException(400,"کد آزمایشی درست نیست.")
     response.set_cookie("sid",s.login(data.phone),httponly=True,samesite="strict",max_age=86400,
-                        secure=req.url.hostname=="localhost")
+                        secure=req.url.hostname!="127.0.0.1" or req.headers.get("origin","").startswith("https:"))
     return {"ok":True}
 
 @app.post("/api/logout")
 def logout(req:Request,response:Response):
-    with s.db() as d: d.execute("DELETE FROM sessions WHERE token=?",(s.digest(token(req)),))
-    response.delete_cookie("sid",secure=req.url.hostname=="localhost",httponly=True,samesite="strict")
+    with s.db() as d:
+        row=d.execute("DELETE FROM sessions WHERE token=? RETURNING owner",(s.digest(token(req)),)).fetchone()
+        if row:b.event(d,"user","خروج کاربر",row[0])
+    response.delete_cookie("sid",secure=req.url.hostname!="127.0.0.1" or req.headers.get("origin","").startswith("https:"),httponly=True,samesite="strict")
     return {"ok":True}
 
 @app.post("/api/demo-pay")
 def pay(data:Pay,owner=Depends(user)):
-    s.purchase(owner,data.plan,str(data.key))
-    return {"ok":True}
+    expected=(data.expected,data.minutes,str(data.offer) if data.offer else None)
+    if data.expected is None:raise Problem("لطفاً تعرفه را تازه کنید.")
+    return {"ok":True,"amount":s.purchase(owner,data.plan,str(data.key),expected)}
 
 @app.get("/api/jobs")
 def jobs(owner=Depends(user)):
@@ -126,7 +143,10 @@ async def upload(req:Request,lang:Literal["fa","en-fa"]="fa",owner=Depends(user)
                     if total>s.MAX: raise Problem("حداکثر حجم ۱۰۰ مگابایت است.")
                     f.write(block)
         if not total: raise Problem("فایل خالی است.")
-        with s.db() as d: d.execute("UPDATE jobs SET state='queued' WHERE id=?",(key,))
+        with s.db() as d:
+            b.check(d,owner)
+            d.execute("UPDATE jobs SET state='queued' WHERE id=?",(key,))
+            b.event(d,"user","ارسال فایل",owner,key)
     except BaseException:
         path.unlink(missing_ok=True)
         with s.db() as d: d.execute("DELETE FROM jobs WHERE id=? AND state='upload'",(key,))

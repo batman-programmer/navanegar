@@ -37,10 +37,17 @@ def init():
         CREATE INDEX IF NOT EXISTS history ON jobs(owner,created);
         """)
 
+        import backoffice
+        backoffice.init(d)
+
 def login(phone):
+    import backoffice as b
     token=secrets.token_urlsafe(32)
     with db() as d:
         d.execute("INSERT OR IGNORE INTO users VALUES(?,?,'free',?,?)",(uid(),phone,1800000,now()+MONTH))
+        owner=d.execute("SELECT id FROM users WHERE phone=?",(phone,)).fetchone()[0]
+        b.check(d,owner)
+        b.event(d,"user","ورود کاربر",owner)
         d.execute("DELETE FROM sessions WHERE expires<=?",(now(),))
         d.execute("INSERT INTO sessions SELECT ?,id,? FROM users WHERE phone=?",(digest(token),now()+86400,phone))
     return token
@@ -53,19 +60,15 @@ def account(token):
         d.execute("UPDATE users SET plan='free',left_ms=1800000,expires=? WHERE id=? AND expires<=?",(now()+MONTH,owner,now()))
         return dict(d.execute("SELECT * FROM users WHERE id=?",(owner,)).fetchone())
 
-def purchase(owner,plan,key):
-    _,minutes,price=PLANS[plan]
-    with db() as d:
-        old=d.execute("SELECT owner,plan FROM payments WHERE id=?",(key,)).fetchone()
-        if old:
-            if tuple(old)!=(owner,plan): raise Problem("شناسه پرداخت تکراری است.")
-            return
-        d.execute("INSERT INTO payments VALUES(?,?,?,?,?)",(key,owner,plan,price,now()))
-        d.execute("UPDATE users SET plan=?,left_ms=?,expires=? WHERE id=?",(plan,minutes*60000,now()+MONTH,owner))
+def purchase(owner,plan,key,expected=None):
+    from backoffice import purchase as pay
+    return pay(owner,plan,key,expected)
 
 def reserve(owner,name,lang):
     key=uid()
     with db() as d:
+        import backoffice as b
+        b.check(d,owner)
         try:
             d.execute("INSERT INTO jobs(id,owner,name,lang,created,state) VALUES(?,?,?,?,?,'upload')",
                       (key,owner,name,lang,now()))
