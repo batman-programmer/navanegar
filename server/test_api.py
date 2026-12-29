@@ -26,7 +26,7 @@ class TestAPI(unittest.TestCase):
             self.assertEqual(b.get(path+suffix).status_code,404)
         self.assertEqual(b.put(path,json={"texts":["x"],"version":0}).status_code,404)
         self.assertEqual(b.get("/api/jobs").json(),[])
-        data={"key":uid(),"plan":"basic"}
+        data={"key":uid(),"plan":"basic","expected":99000,"minutes":180}
         self.assertEqual(a.post("/api/demo-pay",json={**data,"amount":1}).status_code,422)
         for _ in range(2): self.assertEqual(a.post("/api/demo-pay",json=data).status_code,200)
         with db() as d: self.assertEqual(d.execute("SELECT COUNT(*) FROM payments").fetchone()[0],1)

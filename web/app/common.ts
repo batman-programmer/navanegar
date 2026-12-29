@@ -1,6 +1,6 @@
 export type Row={start:number,end:number,text:string}
 export type Job={id:string,name:string,state:string,created:number,duration:number,progress:number,error:string,rows:Row[],version:number}
-export type Profile={user:null|{phone:string,plan:string,left_ms:number,expires:number},plans:Record<string,[string,number,number]>}
+export type Profile={quotes:Record<string,{amount:number,title:string,offer:string|null,minutes:number}>,user:null|{phone:string,plan:string,left_ms:number,expires:number},plans:Record<string,[string,number,number]>}
 export const fa=(v:string|number)=>String(v).replace(/\d/g,n=>"۰۱۲۳۴۵۶۷۸۹"[Number(n)])
 export const en=(v:string)=>v.replace(/[۰-۹٠-٩]/g,n=>String(n.charCodeAt(0)%16))
 export const num=(n:number)=>n.toLocaleString("fa-IR")

@@ -5,6 +5,7 @@ services:
       target: api
     environment:
       APP_ENV: development
+      CODESPACE_NAME: "${CODESPACE_NAME:-}"
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
