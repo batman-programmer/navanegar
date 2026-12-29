@@ -6,7 +6,8 @@ from fastapi import FastAPI,Request,Response,HTTPException,Depends
 from fastapi.responses import FileResponse,JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel,Field,ConfigDict
-import projects as p
+import projects as p,google_login
+from contextlib import asynccontextmanager
 from fastapi.responses import StreamingResponse
 import storage as s
 import admin,backoffice as b
@@ -22,8 +23,23 @@ with s.db() as d:
         (s.ROOT/row[0]).unlink(missing_ok=True)
     d.execute("DELETE FROM jobs WHERE state='upload'")
 
-app=FastAPI(docs_url=None,redoc_url=None,openapi_url="/api/openapi.json")
+@asynccontextmanager
+async def lifespan(app):
+    p.cleanup()
+    async def sweep():
+        while True:
+            await asyncio.sleep(45)
+            try:await asyncio.to_thread(p.cleanup)
+            except (OSError,s.sqlite3.Error):print("Media cleanup failed, retry scheduled")
+    task=asyncio.create_task(sweep())
+    try:yield
+    finally:
+        task.cancel()
+        await asyncio.gather(task,return_exceptions=True)
+
+app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url="/api/openapi.json")
 app.include_router(admin.router)
+app.include_router(google_login.router)
 rates=defaultdict(deque)
 
 def limit(key,n,window=60):
@@ -53,6 +69,7 @@ async def protect(req:Request,next_call):
         if req.method not in ("GET","HEAD"):
             origins={"http://"+host} if host!=cloud else set()
             if cloud:origins.add("https://"+cloud)
+            if path=="/api/google/start" and not limit(("google",req.client.host),15,120):return error(429,"دو دقیقه صبر کنید.")
             if path=="/api/admin/login" and not limit("staff",12,120):return error(429,"دو دقیقه صبر کنید.")
             if req.headers.get("origin") not in origins or req.headers.get("x-nevis")!="1":
                 return error(403,"از همین سایت درخواست بفرستید.")
@@ -96,7 +113,7 @@ class Edit(Model):
 def me(req:Request):
     u=s.account(token(req))
     with s.db() as d:
-        return {"user":u,"plans":b.plans(d),"quotes":{k:b.quote(d,u["id"] if u else "",k) for k in s.PLANS}}
+        return {"google":google_login.enabled(),"user":u,"plans":b.plans(d),"quotes":{k:b.quote(d,u["id"] if u else "",k) for k in s.PLANS}}
 
 @app.post("/api/login")
 async def login(data:Login,req:Request,response:Response):

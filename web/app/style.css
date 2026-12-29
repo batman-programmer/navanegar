@@ -133,3 +133,43 @@ textarea{font-size:16px;min-height:95px;padding:6px}
 footer small{width:100%;order:3}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important;transform:none!important}}
+
+.intro{display:grid;grid-template-columns:1fr 1.06fr;gap:6%;align-items:center;padding:clamp(42px,7vw,100px) 0 42px}
+.pitch h1{font-size:clamp(35px,4.35vw,62px);letter-spacing:-.04em;line-height:1.42;font-weight:900;margin:19px 0}
+.pitch em{color:var(--action);font-style:normal}
+.pitch p{font-size:18px;max-width:455px;line-height:2}
+.gift,.highlights,.highlights span,.soundmark,.pending{display:flex;align-items:center;gap:8px}
+.gift{width:fit-content;background:var(--tint);color:var(--action);border:1px solid var(--dash);font-weight:650;font-size:14px;padding:5px 14px;border-radius:30px}
+.highlights{gap:20px;flex-wrap:wrap;font-size:14px;font-weight:600}
+.highlights svg{width:17px;color:var(--action)}
+.intro .dropframe{padding:10px;box-shadow:0 12px 48px #164f4910}
+.intro .drop{min-height:322px}
+.intro .privacy{font-size:13px;margin:14px auto 0}
+.soundmark{height:92px;gap:4px;direction:ltr;justify-content:center;position:relative;margin:0 auto 15px}
+.soundmark i{width:3px;border-radius:4px;background:var(--dash)}
+.soundmark b{position:absolute;background:var(--action);color:var(--card);border-radius:24px;padding:18px;box-shadow:0 0 0 8px var(--tint);transform:rotate(-7deg)}
+.soundmark svg{height:38px;width:38px}
+.process{margin-top:22px;border-block:1px solid var(--line);padding:36px 0}
+.stepgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:32px}
+.stepgrid article{display:flex;gap:14px}
+.stepgrid svg{color:var(--action);width:38px;height:38px;padding:8px;background:var(--tint);border-radius:12px}
+.stepgrid h3{font-size:17px;margin:4px 0}
+.stepgrid p{font-size:14px;margin:6px 0 0}
+.google{width:100%;margin:12px auto}
+.google b{font:bold 20px Arial;color:#4285f4}
+.pending{flex-wrap:wrap;padding:16px;background:var(--tint);border-radius:14px;color:var(--action)}
+.pending bdi{max-width:85%;overflow-wrap:anywhere}
+.pending button{font-size:13px;padding:0;min-height:28px}
+@media(max-width:850px){
+.intro,.stepgrid{grid-template-columns:1fr;gap:26px}
+.intro{text-align:center;padding:32px 0 12px}
+.pitch p,.gift{margin-inline:auto}
+.pitch h1{margin:12px 0}
+.pitch p{font-size:15px;margin-bottom:12px}
+.highlights{justify-content:center;font-size:13px;gap:4px 14px}
+.intro .drop{min-height:245px}
+.soundmark{gap:3px;height:70px}
+.soundmark b{padding:12px;border-radius:17px}
+.soundmark svg{height:30px;width:30px}
+.process{padding-block:26px}
+}

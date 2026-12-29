@@ -9,9 +9,11 @@ MAX_BYTES=32*1024**3
 PART=1800000
 MAX_TIME=200*3600000
 TTL=7*86400
+KEEP=10*86400
 
 def init(d):
     d.executescript("""
+    CREATE TABLE IF NOT EXISTS oauth(state TEXT PRIMARY KEY,browser TEXT,verifier TEXT,expires INTEGER);
     CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,owner TEXT,name TEXT,lang TEXT,
       size INTEGER,received INTEGER DEFAULT 0,updated INTEGER,state TEXT,error TEXT,
       total INTEGER DEFAULT 0,cursor INTEGER DEFAULT 0,target INTEGER DEFAULT 0);
@@ -21,9 +23,20 @@ def init(d):
     UPDATE tariffs SET minutes=10 WHERE plan='free';
     """)
 
+    if 'purge_at' not in [r[1] for r in d.execute("PRAGMA table_info(projects)")]:
+        try:
+            d.execute("ALTER TABLE projects ADD COLUMN purge_at INTEGER")
+        except s.sqlite3.OperationalError as e:
+            if "duplicate column" not in str(e):raise
+    d.execute("""UPDATE projects SET purge_at=coalesce((SELECT min(j.created) FROM jobs j JOIN parts a
+        ON a.job=j.id WHERE a.project=projects.id AND j.state='ready'),updated)+?
+        WHERE cursor>0 AND purge_at IS NULL""",(KEEP,))
+    d.execute("CREATE INDEX IF NOT EXISTS expires_media ON projects(purge_at)")
+
 def get(d,owner,key):
     p=d.execute("SELECT * FROM projects WHERE owner=? AND id=?",(owner,key)).fetchone()
     if not p:raise Problem("پروژه در دسترس نیست. از داشبورد دوباره انتخاب کنید.")
+    if p["purge_at"] and p["purge_at"]<=s.now():raise Problem("مهلت نگهداری این پروژه تمام شده است.")
     return dict(p)
 
 def space(need):
@@ -107,6 +120,7 @@ def complete(d,job,ms):
     if not part:return
     p=get(d,job["owner"],part["project"])
     if p['state']!='active' or part['offset']!=p['cursor']:raise Problem("وضعیت پروژه تغییر کرد.")
+    d.execute("UPDATE projects SET purge_at=coalesce(purge_at,?) WHERE id=?",(s.now()+KEEP,p["id"]))
     p['cursor']+=part['length']
     state='done' if p['cursor']>=p['total'] else 'quote'
     if p['cursor']<p['target']:
@@ -119,11 +133,32 @@ def fail(d,key,message):
     d.execute("""UPDATE projects SET state='quote',error=?,updated=?
                  WHERE id=(SELECT project FROM parts WHERE job=?)""",(message,s.now(),key))
 
+def erase(d,key):
+    for suffix in ("",".wav",".mp3"):
+        (s.ROOT/(key+suffix)).unlink(missing_ok=True)
+    d.execute("DELETE FROM jobs WHERE id=?",(key,))
+    d.execute("DELETE FROM parts WHERE job=?",(key,))
+
 def cleanup():
     with s.db() as d:
-        for row in d.execute("SELECT id,state FROM projects WHERE state='done' OR (state IN ('upload','quote','invalid') AND updated<?)",(s.now()-TTL,)):
+        now=s.now()
+        d.execute("DELETE FROM oauth WHERE expires<=?",(now,))
+        d.execute("DELETE FROM sessions WHERE expires<=?",(now,))
+        d.execute("DELETE FROM console WHERE expires<=?",(now,))
+        due=d.execute("""SELECT id FROM projects WHERE purge_at<=? OR
+            (purge_at IS NULL AND state IN ('upload','quote','invalid','expired','pending') AND updated<=?)""",
+            (now+60,now-TTL)).fetchall()
+        for row in due:
+            key=row[0]
+            for part in d.execute("SELECT job FROM parts WHERE project=?",(key,)).fetchall():
+                erase(d,part[0])
+            (s.ROOT/key).unlink(missing_ok=True)
+            d.execute("DELETE FROM projects WHERE id=?",(key,))
+        for row in d.execute("""SELECT id FROM jobs WHERE state IN ('ready','failed') AND created<=?
+              AND NOT EXISTS(SELECT 1 FROM parts WHERE job=jobs.id)""",(now-KEEP+60,)).fetchall():
+            erase(d,row[0])
+        for row in d.execute("SELECT id FROM projects WHERE state='done'"):
             (s.ROOT/row[0]).unlink(missing_ok=True)
-            if row[1]!='done':d.execute("UPDATE projects SET state='expired' WHERE id=?",(row[0],))
 
 def measure(key):
     # Count decoded samples on a continuous clock, ignoring unreliable container durations.

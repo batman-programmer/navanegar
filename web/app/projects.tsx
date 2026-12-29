@@ -3,7 +3,7 @@ import {useEffect,useState} from "react"
 import {api,fa,num,go,date,states} from "./common"
 
 type Part={id:string,state:string,offset:number,length:number,progress:number}
-type Project={id:string,name:string,size:number,state:string,received:number,updated:number,
+type Project={purge_at:number|null,id:string,name:string,size:number,state:string,received:number,updated:number,
  total:number,cursor:number,target:number,left:number,cost:number,rate:number,short:number,rest:number,error:string,parts:Part[]}
 const labels:Record<string,string>={upload:"ارسال ناتمام",pending:"در صف بررسی",scanning:"در حال اندازه‌گیری",quote:"بررسی هزینه",active:"در حال تبدیل",done:"آماده",invalid:"فایل نامعتبر",expired:"اصل فایل منقضی شد"}
 const time=(n:number)=>{
@@ -60,6 +60,7 @@ export function ProjectView({id}:{id:string}){
  {!p?!error&&"در حال دریافت…":<>
  <h1 className="break-all"><bdi>{p.name}</bdi></h1>
  <div className="card grid gap-4">
+ {p.purge_at&&<p>پیش از {date(p.purge_at)} خروجی را بگیرید. متن و فایل‌های این پروژه در این تاریخ حذف می‌شوند.</p>}
  <h2 role="status">{labels[p.state]}</h2>
  {p.error&&<p role="alert">{p.error}</p>}
  {p.state==="upload"&&<>
@@ -84,7 +85,7 @@ export function ProjectView({id}:{id:string}){
  {usable>0&&<button disabled={busy} className="primary" onClick={()=>start(false)}>تبدیل تا {time(p.cursor+usable)} · ۰ تومان</button>}
  <button disabled={busy} className={usable?"outline":"primary"} onClick={()=>C(true)}>تکمیل با شارژ آزمایشی · {num(p.cost)} تومان</button>
  <a href="#pricing">مقایسهٔ اشتراک‌ها</a></>}</>:<button className="primary" disabled={busy} onClick={()=>start(false)}>تبدیل باقی‌مانده · ۰ تومان</button>}
- <small>اصل فایل تا ۷ روز بعد از آخرین فعالیت پردازش یا تا تکمیل تبدیل نگهداری می‌شود.</small>
+ <small>فایل بدون تبدیل پس از ۷ روز بی‌فعالیتی حذف می‌شود. از اولین تبدیل موفق حداکثر ۱۰ روز برای تکمیل و دانلود فرصت دارید.</small>
  </>}
  {p.cursor>0&&<><div className="row wrap">{["txt","srt"].map(f=><a className="outline" download key={f} href={"/api/"+path+"/download/"+f}>دانلود بخش‌های آماده · {f.toUpperCase()}</a>)}</div>
  {p.left<=120000&&<p>اعتبار باقی‌مانده {time(p.left)} است. <a href="#pricing">افزایش اعتبار</a></p>}</>}

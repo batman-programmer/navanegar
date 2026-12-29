@@ -5,24 +5,19 @@ import {api,fa,en,num,go,date,clock,states,Job,Profile} from "./common"
 import {ProjectView,Recent,upload} from "./projects"
 import Editor from "./editor"
 
+import {draft} from "./draft"
+
 function Artwork(){
- return <div className="art" aria-hidden>
- <svg viewBox="0 0 320 110" fill="none">
- <path d="M9 65Q80 79 74 48C68 28 39 53 82 65L123 68M196 61Q256 74 255 40C254 20 219 39 254 52Q285 63 309 44" stroke="currentColor" strokeDasharray="4 5" opacity=".5"/>
- <g transform="rotate(-10 153 61)"><rect x="121" y="17" width="68" height="83" rx="13" fill="#99e4d8"/></g>
- <path d="M140 10H177L199 32V82Q199 96 185 96H140Q126 96 126 82V24Q126 10 140 10Z" fill="var(--card)" stroke="currentColor" strokeWidth="2"/>
- <path d="M176 11V22Q176 33 187 33H198" fill="#ccfbf1" stroke="currentColor" strokeWidth="2"/>
- <g stroke="currentColor" strokeWidth="4" strokeLinecap="round">{[9,22,14,38,24,11,20,7].map((v,i)=><path key={i} d={'M'+(141+i*6)+' '+(59-v/2)+'v'+v}/>)}</g>
- <circle cx="104" cy="22" r="3" fill="#f6ae55"/><circle cx="232" cy="82" r="4" fill="#6dd9c7"/>
- </svg><Music2 className="note"/><Music className="note2"/></div>
+ return <div className="soundmark" aria-hidden>{Array.from({length:39},(_,i)=><i key={i} style={{height:8+Math.round(Math.abs(Math.cos(i*1.72))*Math.sin(Math.PI*i/38)*58)}}/>)}<b><AudioLines/></b></div>
 }
-function Brand(){return <a href="#home" className="brand">آوانویس</a>}
+function Brand(){return <a href="#home" className="brand">نوانگار</a>}
 export default function Page(){
  const [route,R]=useState("home"),[dark,D]=useState(false),[menu,M]=useState(false)
  const [profile,P]=useState<Profile>(),[file,F]=useState<File>(),[error,E]=useState(""),[notice,N]=useState("")
  const [next,T]=useState("dashboard"),[busy,B]=useState(false),[lang,L]=useState("fa")
  const [progress,U]=useState(-1),[drag,G]=useState(false),[phone,H]=useState(""),[code,C]=useState("")
  const [choice,Q]=useState(""),[jobs,J]=useState<Job[]>(),picker=useRef<HTMLInputElement>(null)
+ const [volatile,V]=useState(false),[savingDraft,SD]=useState(false)
  const [items,I]=useState([])
  const [page,id]=route.split("/")
  const user=profile?.user,plans:Profile["plans"]=profile?.plans||{}
@@ -38,7 +33,16 @@ export default function Page(){
  if(["sample","steps","faq"].includes(p))setTimeout(()=>document.getElementById(p)?.scrollIntoView(),60)
  else window.scrollTo(0,0)
  }
- move();refresh().catch(fail)
+ move()
+ async function restore(){
+ const f=await draft("read").catch(()=>undefined)
+ if(f){F(f);T("upload")}
+ const data:Profile=await api("me")
+ P(data)
+ if(location.hash==="#welcome"||location.hash==="#login"&&data.user)go(data.user?(f?"upload":sessionStorage.getItem("login-next")||"dashboard"):"login")
+ else if(f&&(!location.hash||location.hash==="#home"))go(data.user?"upload":"login")
+ }
+ restore().catch(fail)
  window.addEventListener("hashchange",move)
  return ()=>window.removeEventListener("hashchange",move)
  },[])
@@ -59,13 +63,28 @@ export default function Page(){
  poll();return()=>{active=false;clearTimeout(t)}
  },[page,user?.phone])
  function enter(dest:string){T(dest);go(user?dest:"login")}
- function select(f?:File){
- if(!f||busy)return
+ async function google(){
+ sessionStorage.setItem("login-next",file?"upload":next)
+ const {url}=await api("google/start",{})
+ location.assign(url)
+ }
+ async function discard(){
+ F(undefined);V(false);await draft("clear").catch(()=>{})
+ }
+ async function select(f?:File){
+ if(!f||!profile||busy||savingDraft)return
  E("")
  if(!f.size||f.size>34359738368||!/\.(wav|mp3|mp4|m4a|mov|aac|ogg|webm|flac|mkv)$/i.test(f.name)){
  E("یک فایل صوتی یا ویدیویی معتبر تا ۳۲ گیگابایت انتخاب کنید.");return
  }
- F(f);enter("upload")
+ F(f);V(false)
+ if(!user){
+ SD(true)
+ try{await draft("clear").catch(()=>{});await draft("save",f)}
+ catch{V(true)}
+ finally{SD(false)}
+ }
+ enter("upload")
  }
  async function act(fn:()=>Promise<void>){
  if(busy)return
@@ -74,12 +93,12 @@ export default function Page(){
  }
  const drop=<><input hidden type="file" ref={picker} accept=".mp3,.mp4,.m4a,.mov,.wav,.ogg,.flac,.webm,.mkv,.aac" onChange={e=>{select(e.target.files?.[0]);e.target.value=""}}/>
  <div className="dropframe"><div className={"drop "+(drag?"drag":"")} onDragOver={e=>{e.preventDefault();G(true)}} onDragLeave={()=>G(false)} onDrop={e=>{e.preventDefault();G(false);select(e.dataTransfer.files[0])}}>
- <Artwork/><h2>فایل صوتی یا ویدیویی را اینجا رها کنید</h2>
- <button className="primary" onClick={()=>picker.current?.click()}><CloudUpload/>انتخاب فایل</button>
- <div className="formats"><bdi>MP3، WAV، M4A، MP4</bdi><i/>تا ۳۲ گیگابایت و ۲۰۰ ساعت · ۱۰ دقیقه هدیهٔ شروع</div>
+ <Artwork/><h2>صدا یا ویدیو را اینجا رها کنید</h2>
+ <button className="primary" disabled={savingDraft||!profile} onClick={()=>picker.current?.click()}><CloudUpload/>{savingDraft?"در حال ذخیره…":"انتخاب فایل"}</button>
+ <div className="formats"><bdi>MP3 · WAV · M4A · MP4 · MOV · FLAC</bdi></div>
  </div></div>
- <p className="privacy"><ShieldCheck size={17}/>فایل‌ها روی سرور این نسخه پردازش می‌شوند. از فایل حساس استفاده نکنید.</p></>
- const pricing=<section className="wide center"><h2>تعرفه‌های ماهانه</h2><p>پرداخت آزمایشی است و هیچ مبلغی برداشت نمی‌شود.</p>
+ <p className="privacy"><ShieldCheck size={17}/>صدا و متن حداکثر ۱۰ روز پس از تبدیل نگهداری می‌شوند.</p></>
+ const pricing=<section className="wide center"><h2>تعرفه‌ها</h2><p>پرداخت آزمایشی است و هیچ مبلغی برداشت نمی‌شود.</p>
  <div className="prices">{Object.entries(plans).map(([key,[label,min,price]])=><article key={key} className={"card "+(key==="pro"?"special":"")}>
  <h3>{label}</h3><p>{num(min)} دقیقه {price?"تبدیل":"فقط برای شروع"}</p><strong>{quotes?.[key]?.offer?<><del className="block text-sm opacity-60">{num(price)}</del><span>{num(quotes[key].amount)} تومان</span><small className="block">{quotes[key].title}</small></>:price?num(price)+" تومان":"بدون هزینه"}</strong>
  <button className={key==="pro"?"primary":"outline"} disabled={!!user&&!price} onClick={()=>{
@@ -89,27 +108,43 @@ export default function Page(){
  else Q(key)
  }}>{price?"انتخاب "+label:user?"طرح اولیه":"شروع رایگان"}</button></article>)}</div></section>
  const selected=choice||id,plan=Object.hasOwn(plans,selected)?plans[selected]:undefined
- const home=<><div className="hero center"><h1>تبدیل صدای فارسی <span>به متن</span></h1>
- <p>صدا یا ویدیو را بارگذاری کنید و متن قابل ویرایش و زیرنویس بگیرید.</p>
- {drop}</div>
- <section className="sample" id="sample"><div className="row"><h2><FileText/>نمونه خروجی</h2><small>متن نمونه برای نمایش قالب</small></div>
- <div className="card transcript">{["امروز می‌خواهیم درباره‌ی روش‌های بهتر یادداشت‌برداری صحبت کنیم.","وقتی به یک سخنرانی گوش می‌دهیم، لازم نیست همه‌چیز را بنویسیم.","کافی است ایده‌های اصلی را پیدا کنیم و برایشان مثال بزنیم."].map((v,i)=><div key={i}><time>{clock(i*5000)}</time>{v}</div>)}</div></section>
- <section id="steps" className="wide center"><h2>از صدا تا متن در سه قدم</h2>
- <div className="grid gap-5 md:grid-cols-3">{["فایل را انتخاب کنید","متن را با صدا مرور کنید","متن یا زیرنویس را بگیرید"].map((v,i)=><article className="card" key={i}><time>{fa("۰"+(i+1))}</time><h3>{v}</h3></article>)}</div>
- <div className="benefits">{[Languages,Headphones,Download].map((Icon,i)=><div key={i}><Icon/>{["فارسی و گفتار ترکیبی انگلیسی","پخش هماهنگ با هر بخش","خروجی TXT و SRT"][i]}</div>)}</div></section>
+ const home=<><div className="intro shell">
+ <div className="pitch">
+ <div className="gift"><Clock3/>۱۰ دقیقه رایگان برای هر حساب جدید</div>
+ <h1>صدای فارسی را<br/><em>به متن تبدیل کنید</em></h1>
+ <p>از جلسه، مصاحبه یا کلاس خود متن زمان‌دار بگیرید. هم‌زمان با شنیدن صدا، متن را ویرایش کنید و زیرنویس بسازید.</p>
+ <div className="highlights"><span><Check/>نمایش هزینه پیش از تبدیل</span><span><Check/>ادامهٔ فایل‌های طولانی</span></div>
+ </div>
+ <div className="center">{drop}</div></div>
+ <section className="wide process" id="steps">
+ <div className="stepgrid">{[CloudUpload,Headphones,Download].map((Icon,i)=><article key={i}>
+ <Icon/><div><h3>{["۱. فایل را انتخاب کنید","۲. صدا و متن را مرور کنید","۳. خروجی بگیرید"][i]}</h3>
+ <p>{["گفتار فارسی یا ترکیبی از فارسی و انگلیسی را انتخاب کنید. هزینه را ببینید و تبدیل را تأیید کنید.","روی زمان هر بخش بزنید تا همان قسمت پخش شود. ویرایش‌ها خودکار ذخیره می‌شوند.","همهٔ بخش‌ها را یکجا به شکل متن TXT یا زیرنویس SRT دانلود کنید."][i]}</p></div></article>)}</div></section>
+ <section className="sample" id="sample"><div className="row"><h2><FileText/>نمونهٔ متن زمان‌دار</h2><small>بخشی از یک مصاحبهٔ فرضی</small></div>
+ <div className="card transcript">{["اولین بار کی صدای شهر رو ضبط کردید؟","یک جمعه صبح، قبل از اینکه مغازه‌ها باز بشن.","فکر می‌کردم کوچه ساکته، ولی توی ضبط صدای نونوایی سر کوچه هم بود."].map((v,i)=><div key={i}><time>{clock(i*4000)}</time>{v}</div>)}</div></section>
  {pricing}
- <section id="faq"><h2>سؤالات متداول</h2>{[["چطور فایل ویدیویی را به متن تبدیل کنم؟","فایل MP4 یا MOV را انتخاب کنید. اصل فایل تا تکمیل تبدیل یا ۷ روز بعد از آخرین فعالیت می‌ماند و برای پخش بخش‌ها صدا نگهداری می‌شود."],["دقیقه‌ها چطور محاسبه می‌شوند؟","مدت واقعی صدا بعد از تبدیل موفق از اعتبار کم می‌شود. اعتبار بخش ناموفق باقی می‌ماند."],["فایل من کجا ذخیره می‌شود؟","صدا و متن روی سرور اجراکنندهٔ برنامه ذخیره می‌شوند. از فایل حساس برای آزمایش استفاده نکنید."]].map(([q,a])=><details key={q}><summary>{q}<ChevronDown/></summary><p>{a}</p></details>)}</section></>
+ <section id="faq"><h2>سؤال‌های متداول</h2>{[
+ ["۱۰ دقیقهٔ رایگان چطور حساب می‌شود؟","هر حساب جدید یک‌بار ۱۰ دقیقه اعتبار برای ۳۰ روز اول می‌گیرد. می‌توانید این زمان را برای چند فایل مصرف کنید."],
+ ["اگر فایل از اعتبارم طولانی‌تر باشد چه می‌شود؟","می‌توانید فقط به اندازهٔ اعتبارتان تبدیل کنید. مثلاً از یک ساعت صدا، ۱۰ دقیقهٔ اول را رایگان بگیرید و بعد از شارژ از همان نقطه ادامه دهید."],
+ ["برای صداهای طولانی باید فایل را برش بزنم؟","خیر. فایل در بخش‌های حداکثر ۳۰ دقیقه‌ای پردازش می‌شود. سقف هر فایل ۲۰۰ ساعت و ۳۲ گیگابایت است و ارسال به فضای آزاد سرور بستگی دارد."],
+ ["فایل و متن تا چه زمانی می‌مانند؟","اصل فایل بعد از تکمیل تبدیل حذف می‌شود. از اولین تبدیل موفق حداکثر ۱۰ روز برای دانلود متن و زیرنویس فرصت دارید. بعد از آن پروژه و صداهایش حذف می‌شوند. فایل‌های بدون تبدیل پس از ۷ روز بی‌فعالیتی پاک می‌شوند."]
+ ].map(([q,a])=><details key={q}><summary>{q}<ChevronDown/></summary><p>{a}</p></details>)}</section></>
  return <div className={dark?"theme dark":"theme"}>
  <header><div className="shell row"><Brand/>
- <nav className={menu?"open":""} onClick={()=>M(false)}><a href="#steps">نحوه کار</a><a href="#sample">نمونه خروجی</a><a href="#pricing">تعرفه‌ها</a><a href="#faq">سؤالات متداول</a></nav>
+ <nav className={menu?"open":""} onClick={()=>M(false)}><a href="#steps">نحوهٔ کار</a><a href="#sample">نمونه خروجی</a><a href="#pricing">تعرفه‌ها</a><a href="#faq">سؤالات متداول</a></nav>
  <div className="flex gap-2 items-center"><button aria-label="تغییر پوسته" onClick={()=>{D(!dark);localStorage.setItem("theme",dark?"light":"dark")}}>{dark?<Sun/>:<Moon/>}</button>
  <button className="outline" onClick={()=>enter("dashboard")}>{user?"داشبورد":"ورود / ثبت‌نام"}<LogIn size={18}/></button><button className="mobile" aria-expanded={menu} aria-label="فهرست" onClick={()=>M(!menu)}><Menu/></button></div>
  </div></header>
  <main>{error&&<div role="alert">{error}<button onClick={()=>profile?E(""):location.reload()}>{profile?"بستن":"تلاش مجدد"}</button></div>}
  {notice&&<p role="status">{notice}</p>}
  {!profile&&!error&&<p role="status">در حال دریافت اطلاعات…</p>}
- {page==="login"?<form className="card login" onSubmit={e=>{e.preventDefault();act(async()=>{await api("login",{phone,code});await refresh();C("");go(next)})}}>
- <h1>ورود به آوانویس</h1><p>ورود آزمایشی با شمارهٔ فرضی و کد ثابت ۱۲۳۴۵۶</p>
+ {page==="login"?<form className="card login" onSubmit={e=>{e.preventDefault();act(async()=>{await api("login",{phone,code});await refresh();C("");go(file?"upload":next)})}}>
+ <h1>ورود به نوانگار</h1>
+ {file&&<div className="pending"><AudioLines/><bdi>{file.name}</bdi><small>{volatile?"فضای مرورگر کافی نیست. در همین صفحه با شماره وارد شوید.":"فایل در همین مرورگر محفوظ است. بعد از ورود، ارسال را تأیید کنید."}</small><button type="button" onClick={()=>{void discard();T("dashboard");go("home")}}>حذف انتخاب</button></div>}
+ {id==="google-error"&&<p role="alert">ورود با گوگل انجام نشد. دوباره تلاش کنید یا با شماره وارد شوید.</p>}
+ <button type="button" className="outline google" disabled={!profile?.google||busy||volatile} onClick={()=>act(google)}><b aria-hidden>G</b>ورود با گوگل</button>
+ {profile&&!profile.google&&<small>ورود با گوگل در این محیط هنوز فعال نشده است.</small>}
+ <p>ورود آزمایشی با شمارهٔ فرضی و کد ۱۲۳۴۵۶</p>
  <label>شماره موبایل<input required inputMode="numeric" dir="ltr" placeholder="۰۹۱۲۳۴۵۶۷۸۹" maxLength={11} value={fa(phone)} onChange={e=>H(en(e.target.value).replace(/\D/g,""))}/></label>
  <label>کد آزمایشی<input required dir="ltr" inputMode="numeric" maxLength={6} value={fa(code)} onChange={e=>C(en(e.target.value).replace(/\D/g,""))}/></label>
  <button className="primary" disabled={busy}>{busy?"کمی صبر کنید…":"ورود آزمایشی"}<ArrowLeft/></button></form>
@@ -121,18 +156,19 @@ export default function Page(){
  await api("demo-pay",{plan:selected,key,expected:quote.amount,minutes:quote.minutes,offer:quote.offer});sessionStorage.removeItem("pay"+selected);await refresh();Q("");history.replaceState(null,"","#pricing");R("pricing");N("پرداخت آزمایشی موفق بود. اعتبار در داشبورد به‌روز شد.")
  }):enter("pricing/"+selected)}>{user?"تأیید پرداخت آزمایشی":"ورود برای پرداخت آزمایشی"}</button>
  <button onClick={()=>{Q("");go("pricing")}}>انصراف</button></div>:pricing}</>
- :page==="dashboard"?user&&<section><div className="row"><h1>داشبورد</h1><button disabled={busy} onClick={()=>act(async()=>{await api("logout",{});J(undefined);F(undefined);P({...profile!,user:null});go("home")})}>خروج<LogOut/></button></div>
+ :page==="dashboard"?user&&<section><div className="row"><h1>داشبورد</h1><button disabled={busy} onClick={()=>act(async()=>{await api("logout",{});J(undefined);await discard();P({...profile!,user:null});go("home")})}>خروج<LogOut/></button></div>
  <div className="card row wrap"><div><h3>اشتراک {plans[user.plan][0]}</h3><p>{num(Math.floor(user.left_ms/600)/100)} دقیقه باقی‌مانده · تا {date(user.expires)}</p><a href="#pricing">تغییر اشتراک</a></div>
  <a className="primary" href="#upload"><Plus/>فایل جدید</a></div>
  {user.left_ms<=120000&&<p role="status">{user.left_ms?"حداکثر ۲ دقیقه اعتبار دارید.":"اعتبار تبدیل تمام شده است."} <a href="#pricing">افزایش اعتبار</a></p>}
  {user.expires*1000-Date.now()<3*86400000&&user.left_ms>0&&<p role="status">اعتبار شما تا {date(user.expires)} معتبر است.</p>}
+ <p>متن و صدا حداکثر ۱۰ روز پس از اولین تبدیل موفق حذف می‌شوند. خروجی را پیش از آن دانلود کنید.</p>
  <h2 className="mt-10">فایل‌های اخیر</h2><div className="card">{!jobs?"در حال دریافت…":!jobs.length&&!items.length?"هنوز فایلی ندارید. با «فایل جدید» شروع کنید.":<><Recent items={items}/>{jobs.map(j=><a className="row job" key={j.id} href={"#editor/"+j.id}><div><bdi>{j.name}</bdi><small>{date(j.created)} {j.duration?clock(j.duration):""}</small></div><time>{states[j.state]} {j.state==="running"?fa(j.progress)+"٪":""}</time></a>)}</>}</div></section>
  :page==="upload"?user&&<section className="center"><h1>بارگذاری فایل</h1>{!file?drop:<div className="card upload"><AudioLines/><h3><bdi>{file.name}</bdi></h3><p>{num(file.size/1048576)} مگابایت</p>
  <label>زبان گفتار<select value={lang} disabled={busy} onChange={e=>L(e.target.value)}><option value="fa">فارسی</option><option value="en-fa">فارسی و انگلیسی</option></select></label>
  <p>ارسال و بررسی مدت رایگان است. قبل از تبدیل، مبلغ را می‌بینید. تا پایان ارسال صفحه را باز نگه دارید.</p>
- {busy?<><progress value={progress} max="100"/><p role="status">بارگذاری {fa(progress)}٪</p></>:<><button className="primary" onClick={()=>act(async()=>{U(0);const k=await upload(file,lang,U);F(undefined);go("project/"+k)})}>ارسال و بررسی هزینه<ArrowLeft/></button><button onClick={()=>F(undefined)}><X/>تغییر فایل</button></>}</div>}</section>
+ {busy?<><progress value={progress} max="100"/><p role="status">بارگذاری {fa(progress)}٪</p></>:<><button className="primary" onClick={()=>act(async()=>{U(0);const k=await upload(file,lang,U);await discard();go("project/"+k)})}>ارسال و بررسی هزینه<ArrowLeft/></button><button onClick={()=>void discard()}><X/>تغییر فایل</button></>}</div>}</section>
  :page==="project"?user&&<ProjectView key={id} id={id}/>
  :page==="editor"?user&&<Editor key={id} id={id}/>:home}
- </main><footer className="row shell"><Brand/><a href="/admin/">مدیریت</a><small>نسخهٔ آزمایشی · فقط برای تست خصوصی</small><a href="#pricing">تعرفه‌ها</a></footer>
+ </main><footer className="row shell"><Brand/><a href="/admin/">مدیریت</a><small>نسخهٔ آزمایشی · فایل حساس ارسال نکنید</small><a href="#pricing">تعرفه‌ها</a></footer>
  </div>
 }

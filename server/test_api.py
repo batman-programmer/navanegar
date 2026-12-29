@@ -35,3 +35,20 @@ class TestAPI(unittest.TestCase):
         with db() as d: self.assertEqual(d.execute("SELECT COUNT(*) FROM payments").fetchone()[0],1)
         a.post("/api/logout",json={})
         self.assertEqual(a.get(path).status_code,401)
+
+    def test_google_state(self):
+        from unittest.mock import patch
+        from urllib.parse import urlparse,parse_qs
+        import google_login as g
+        a,b=client(),client()
+        with patch.object(g,"client","example"),patch.object(g,"secret","test"),patch.object(g,"identity",return_value="google-test") as auth:
+            location=a.post("/api/google/start",json={}).json()["url"]
+            q=parse_qs(urlparse(location).query)
+            self.assertEqual(q["redirect_uri"][0],url+"/api/google/callback")
+            path="/api/google/callback?code=example&state="+q["state"][0]
+            self.assertIn("error",b.get(path,follow_redirects=False).headers["location"])
+            self.assertFalse(auth.called)
+            self.assertEqual(a.get(path,follow_redirects=False).headers["location"],"/#welcome")
+            self.assertEqual(a.get("/api/me").json()["user"]["left_ms"],600000)
+            self.assertIn("error",a.get(path,follow_redirects=False).headers["location"])
+            auth.assert_called_once()

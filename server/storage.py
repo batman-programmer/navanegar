@@ -80,7 +80,7 @@ def reserve(owner,name,lang):
 
 def owned(owner,key):
     with db() as d:
-        row=d.execute("SELECT * FROM jobs WHERE owner=? AND id=?",(owner,key)).fetchone()
+        row=d.execute("SELECT * FROM jobs WHERE owner=? AND id=? AND NOT EXISTS                 (SELECT 1 FROM parts a JOIN projects p ON p.id=a.project WHERE a.job=jobs.id AND p.purge_at<=unixepoch())",(owner,key)).fetchone()
         return dict(row) if row else None
 
 def claim():
