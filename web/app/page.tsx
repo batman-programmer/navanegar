@@ -24,7 +24,9 @@ export default function Page(){
  const [choice,Q]=useState(""),[jobs,J]=useState<Job[]>(),picker=useRef<HTMLInputElement>(null)
  const [page,id]=route.split("/")
  const user=profile?.user,plans:Profile["plans"]=profile?.plans||{}
+ const quotes=profile?.quotes
  const refresh=()=>api("me").then(P)
+ useEffect(()=>{if(page==="pricing")refresh().catch(fail)},[route])
  function fail(e:unknown){E(e instanceof Error&&e.message!=="Failed to fetch"?e.message:"اتصال برقرار نشد. دوباره تلاش کنید.")}
  useEffect(()=>{
  D(localStorage.getItem("theme")==="dark")
@@ -77,7 +79,7 @@ export default function Page(){
  <p className="privacy"><ShieldCheck size={17}/>فایل‌ها روی سرور این نسخه پردازش می‌شوند. از فایل حساس استفاده نکنید.</p></>
  const pricing=<section className="wide center"><h2>تعرفه‌های ماهانه</h2><p>پرداخت آزمایشی است و هیچ مبلغی برداشت نمی‌شود.</p>
  <div className="prices">{Object.entries(plans).map(([key,[label,min,price]])=><article key={key} className={"card "+(key==="pro"?"special":"")}>
- <h3>{label}</h3><p>{num(min)} دقیقه تبدیل</p><strong>{price?num(price)+" تومان":"بدون هزینه"}</strong>
+ <h3>{label}</h3><p>{num(min)} دقیقه تبدیل</p><strong>{quotes?.[key]?.offer?<><del className="block text-sm opacity-60">{num(price)}</del><span>{num(quotes[key].amount)} تومان</span><small className="block">{quotes[key].title}</small></>:price?num(price)+" تومان":"بدون هزینه"}</strong>
  <button className={key==="pro"?"primary":"outline"} disabled={!!user&&!price} onClick={()=>{
  if(!price)enter("dashboard")
  else if(page!=="pricing")go("pricing/"+key)
@@ -109,11 +111,12 @@ export default function Page(){
  <label>شماره موبایل<input required inputMode="numeric" dir="ltr" placeholder="۰۹۱۲۳۴۵۶۷۸۹" maxLength={11} value={fa(phone)} onChange={e=>H(en(e.target.value).replace(/\D/g,""))}/></label>
  <label>کد آزمایشی<input required dir="ltr" inputMode="numeric" maxLength={6} value={fa(code)} onChange={e=>C(en(e.target.value).replace(/\D/g,""))}/></label>
  <button className="primary" disabled={busy}>{busy?"کمی صبر کنید…":"ورود آزمایشی"}<ArrowLeft/></button></form>
- :page==="pricing"?<>{plan&&plan[2]>0?<div className="card checkout"><h2>پرداخت آزمایشی · {plan[0]}</h2><p>{num(plan[2])} تومان برای {num(plan[1])} دقیقه در ۳۰ روز. اعتبار فعلی جایگزین می‌شود. پولی برداشت نمی‌شود.</p>
+ :page==="pricing"?<>{plan&&plan[2]>0?<div className="card checkout"><h2>پرداخت آزمایشی · {plan[0]}</h2>{quotes?.[selected]?.offer&&<p><del>{num(plan[2])} تومان</del> · تخفیف {quotes[selected].title} · {num(plan[2]-quotes[selected].amount)} تومان</p>}<p>{num(quotes?.[selected]?.amount??plan[2])} تومان برای {num(plan[1])} دقیقه در ۳۰ روز. اعتبار فعلی جایگزین می‌شود. پولی برداشت نمی‌شود.</p>
  <button className="primary" disabled={busy} onClick={()=>user?act(async()=>{
  const key=sessionStorage.getItem("pay"+selected)||crypto.randomUUID()
  sessionStorage.setItem("pay"+selected,key)
- await api("demo-pay",{plan:selected,key});sessionStorage.removeItem("pay"+selected);await refresh();Q("");history.replaceState(null,"","#pricing");R("pricing");N("پرداخت آزمایشی موفق بود. اعتبار در داشبورد به‌روز شد.")
+ const quote=quotes![selected]
+ await api("demo-pay",{plan:selected,key,expected:quote.amount,minutes:quote.minutes,offer:quote.offer});sessionStorage.removeItem("pay"+selected);await refresh();Q("");history.replaceState(null,"","#pricing");R("pricing");N("پرداخت آزمایشی موفق بود. اعتبار در داشبورد به‌روز شد.")
  }):enter("pricing/"+selected)}>{user?"تأیید پرداخت آزمایشی":"ورود برای پرداخت آزمایشی"}</button>
  <button onClick={()=>{Q("");go("pricing")}}>انصراف</button></div>:pricing}</>
  :page==="dashboard"?user&&<section><div className="row"><h1>داشبورد</h1><button disabled={busy} onClick={()=>act(async()=>{await api("logout",{});J(undefined);F(undefined);P({...profile!,user:null});go("home")})}>خروج<LogOut/></button></div>
@@ -124,6 +127,6 @@ export default function Page(){
  <label>زبان گفتار<select value={lang} disabled={busy} onChange={e=>L(e.target.value)}><option value="fa">فارسی</option><option value="en-fa">فارسی و انگلیسی</option></select></label>
  {busy?<><progress value={progress} max="100"/><p role="status">بارگذاری {fa(progress)}٪</p></>:<><button className="primary" onClick={()=>act(async()=>{U(0);const k=await send(file,lang,U);F(undefined);go("editor/"+k)})}>شروع تبدیل<ArrowLeft/></button><button onClick={()=>F(undefined)}><X/>تغییر فایل</button></>}</div>}</section>
  :page==="editor"?user&&<Editor key={id} id={id}/>:home}
- </main><footer className="row shell"><Brand/><small>نسخهٔ آزمایشی · فقط برای تست خصوصی</small><a href="#pricing">تعرفه‌ها</a></footer>
+ </main><footer className="row shell"><Brand/><a href="/admin/">مدیریت</a><small>نسخهٔ آزمایشی · فقط برای تست خصوصی</small><a href="#pricing">تعرفه‌ها</a></footer>
  </div>
 }
