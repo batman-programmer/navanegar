@@ -16,7 +16,7 @@ const money=(n:number)=>num(n)+" تومان"
 const minute=(n:number)=>num(Math.round(n/600)/100)
 const cmd="docker compose exec api python admin.py"
 type Item=Record<string,any>
-type Data={items:Item[],days:{day:number,n:number,net:number,discount:number}[],role:string,today:number,now:number,stats:Record<string,number>,plans:Record<string,[string,number,number]>,more:boolean}
+type Data={items:Item[],days:{day:number,n:number,net:number,discount:number}[],role:string,today:number,start:number,now:number,stats:Record<string,number>,plans:Record<string,[string,number,number]>,more:boolean}
 async function request(path:string,body?:object){
  const res=await fetch("/api/admin/"+path,{cache:"no-store",...(body?{method:"POST",headers:{"X-Nevis":"1","Content-Type":"application/json"},body:JSON.stringify(body)}:{})})
  if(res.status===401)throw Error("auth")
