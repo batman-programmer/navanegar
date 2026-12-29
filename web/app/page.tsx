@@ -58,7 +58,7 @@ export default function Page(){
  function select(f?:File){
  if(!f||busy)return
  E("")
- if(!f.size||f.size>104857600||!/\.(wav|mp3|mp4|m4a|mov|aac|ogg|webm|flac|mkv)$/i.test(f)){
+ if(!f.size||f.size>104857600||!/\.(wav|mp3|mp4|m4a|mov|aac|ogg|webm|flac|mkv)$/i.test(f.name)){
  E("یک فایل صوتی یا ویدیویی معتبر تا ۱۰۰ مگابایت انتخاب کنید.");return
  }
  F(f);enter("upload")
@@ -74,7 +74,7 @@ export default function Page(){
  <button className="primary" onClick={()=>picker.current?.click()}><CloudUpload/>انتخاب فایل</button>
  <div className="formats"><bdi>MP3، WAV، M4A، MP4</bdi><i/>تا ۱۰۰ مگابایت و ۳۰ دقیقه</div>
  </div></div>
- <p className="privacy"><ShieldCheck size={17}/>فایل‌ها روی همین دستگاه پردازش می‌شوند.</p></>
+ <p className="privacy"><ShieldCheck size={17}/>فایل‌ها روی سرور این نسخه پردازش می‌شوند. از فایل حساس استفاده نکنید.</p></>
  const pricing=<section className="wide center"><h2>تعرفه‌های ماهانه</h2><p>پرداخت آزمایشی است و هیچ مبلغی برداشت نمی‌شود.</p>
  <div className="prices">{Object.entries(plans).map(([key,[label,min,price]])=><article key={key} className={"card "+(key==="pro"?"special":"")}>
  <h3>{label}</h3><p>{num(min)} دقیقه تبدیل</p><strong>{price?num(price)+" تومان":"بدون هزینه"}</strong>
@@ -94,7 +94,7 @@ export default function Page(){
  <div className="grid gap-5 md:grid-cols-3">{["فایل را انتخاب کنید","متن را با صدا مرور کنید","متن یا زیرنویس را بگیرید"].map((v,i)=><article className="card" key={i}><time>{fa("۰"+(i+1))}</time><h3>{v}</h3></article>)}</div>
  <div className="benefits">{[Languages,Headphones,Download].map((Icon,i)=><div key={i}><Icon/>{["فارسی و گفتار ترکیبی انگلیسی","پخش هماهنگ با هر بخش","خروجی TXT و SRT"][i]}</div>)}</div></section>
  {pricing}
- <section id="faq"><h2>سؤالات متداول</h2>{[["چطور فایل ویدیویی را به متن تبدیل کنم؟","فایل MP4 یا MOV را انتخاب کنید. فقط صدای آن برای تبدیل و پخش نگه داشته می‌شود."],["دقیقه‌ها چطور محاسبه می‌شوند؟","مدت واقعی صدا بعد از تبدیل موفق از اعتبار کم می‌شود. فایل ناموفق هزینه‌ای ندارد."],["آیا فایل من از دستگاه خارج می‌شود؟","در این نسخهٔ محلی، فایل در فضای Docker همین رایانه می‌ماند. از فایل حساس برای آزمایش استفاده نکنید."]].map(([q,a])=><details key={q}><summary>{q}<ChevronDown/></summary><p>{a}</p></details>)}</section></>
+ <section id="faq"><h2>سؤالات متداول</h2>{[["چطور فایل ویدیویی را به متن تبدیل کنم؟","فایل MP4 یا MOV را انتخاب کنید. فقط صدای آن برای تبدیل و پخش نگه داشته می‌شود."],["دقیقه‌ها چطور محاسبه می‌شوند؟","مدت واقعی صدا بعد از تبدیل موفق از اعتبار کم می‌شود. فایل ناموفق هزینه‌ای ندارد."],["فایل من کجا ذخیره می‌شود؟","صدا و متن روی سرور اجراکنندهٔ برنامه ذخیره می‌شوند. از فایل حساس برای آزمایش استفاده نکنید."]].map(([q,a])=><details key={q}><summary>{q}<ChevronDown/></summary><p>{a}</p></details>)}</section></>
  return <div className={dark?"theme dark":"theme"}>
  <header><div className="shell row"><Brand/>
  <nav className={menu?"open":""} onClick={()=>M(false)}><a href="#steps">نحوه کار</a><a href="#sample">نمونه خروجی</a><a href="#pricing">تعرفه‌ها</a><a href="#faq">سؤالات متداول</a></nav>
@@ -124,6 +124,6 @@ export default function Page(){
  <label>زبان گفتار<select value={lang} disabled={busy} onChange={e=>L(e.target.value)}><option value="fa">فارسی</option><option value="en-fa">فارسی و انگلیسی</option></select></label>
  {busy?<><progress value={progress} max="100"/><p role="status">بارگذاری {fa(progress)}٪</p></>:<><button className="primary" onClick={()=>act(async()=>{U(0);const k=await send(file,lang,U);F(undefined);go("editor/"+k)})}>شروع تبدیل<ArrowLeft/></button><button onClick={()=>F(undefined)}><X/>تغییر فایل</button></>}</div>}</section>
  :page==="editor"?user&&<Editor key={id} id={id}/>:home}
- </main><footer className="row shell"><Brand/><small>نسخهٔ آزمایشی · فقط برای استفادهٔ محلی</small><a href="#pricing">تعرفه‌ها</a></footer>
+ </main><footer className="row shell"><Brand/><small>نسخهٔ آزمایشی · فقط برای تست خصوصی</small><a href="#pricing">تعرفه‌ها</a></footer>
  </div>
 }
