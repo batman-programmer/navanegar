@@ -13,7 +13,7 @@ export const states:Record<string,string>={upload:"در حال بارگذاری"
 export function go(p:string){location.hash=p||"home"}
 export async function api(path:string,body?:unknown,method="POST"){
  const r=await fetch("/api/"+path,body===undefined?{cache:"no-store"}:{method,headers:{"Content-Type":"application/json","X-Nevis":"1"},body:JSON.stringify(body)})
- if(r.status===401)go("login")
+ if(r.status===401)window.dispatchEvent(new Event("nav-expired"))
  const data=await r.json().catch(()=>null)
  if(!r.ok||!data)throw Error(typeof data?.detail==="string"?data.detail:"درخواست انجام نشد. ورودی و اتصال را بررسی کنید.")
  return data
