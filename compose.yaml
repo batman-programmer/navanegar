@@ -5,6 +5,14 @@ services:
       target: api
     environment:
       APP_ENV: development
+      DEV_MAILBOX: "1"
+      ALLOW_LEGACY_LOGIN: "1"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_FROM: "${SMTP_FROM:-}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+      KAVENEGAR_KEY: "${KAVENEGAR_KEY:-}"
+      KAVENEGAR_TEMPLATE: "${KAVENEGAR_TEMPLATE:-}"
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
       GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
       CODESPACE_NAME: "${CODESPACE_NAME:-}"

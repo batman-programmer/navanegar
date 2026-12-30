@@ -75,6 +75,7 @@ class Integration(unittest.TestCase):
         path="/api/admin"
         url=path+"/data?page=users"
         self.assertEqual(client.get(url).status_code,401)
+        s.login('09128888888')
         self.assertEqual(client.post("/api/login",json={"phone":"09128888888","code":"123456"}).status_code,200)
         self.assertEqual(client.get(url).status_code,401)
         def enter(role):

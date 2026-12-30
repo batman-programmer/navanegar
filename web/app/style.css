@@ -173,3 +173,25 @@ footer small{width:100%;order:3}
 .soundmark svg{height:30px;width:30px}
 .process{padding-block:26px}
 }
+.member{max-width:504px;margin-top:42px;padding:clamp(18px,4vw,34px);font-size:15px}
+.member h1{font-size:25px;margin:18px 0 6px}
+.member .primary{margin-top:20px}
+.member>a:not(.primary){margin-top:12px;font-size:14px}
+.auth-tabs,.pair,.tips ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.auth-tabs{padding:5px;border-radius:14px;background:var(--bg);border:1px solid var(--line)}
+.auth-tabs>*{min-height:40px;border-radius:10px;color:var(--sub)}
+.auth-tabs [aria-current],.auth-tabs [aria-pressed=true]{background:var(--card);color:var(--action);box-shadow:0 1px 5px #163c391a}
+.member label{margin:14px 0 5px}
+.inputbox{display:flex;align-items:center;position:relative}
+.inputbox:has(button) input{padding-right:48px}
+.inputbox button{position:absolute;right:4px}
+.member small{display:block;line-height:1.9}
+.tips,.verification{background:var(--tint);padding:14px;border-radius:12px;margin:14px 0;font-size:14px;color:var(--sub)}
+.tips ul{gap:4px;margin:10px 0;font-size:13px}
+.tips li,.tips strong{display:flex;align-items:center;gap:6px}
+.tips .lucide{width:15px;height:15px}
+.tips .lucide-circle{width:9px;height:9px;margin:3px}
+.member .met,.verification strong{color:var(--action);font-weight:700;display:flex}
+.member .mismatch{color:var(--bad)}
+.member [role=alert]{width:100%;margin-bottom:0}
+@media(max-width:440px){.tips ul,.pair{grid-template-columns:1fr;gap:0}.member{margin-top:22px}}

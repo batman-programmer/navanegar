@@ -17,7 +17,9 @@ from media import Problem,export
 
 if os.getenv("APP_ENV")!="development":
     raise RuntimeError("Demo disabled outside development")
+import accounts
 s.init()
+accounts.init()
 with s.db() as d:
     for row in d.execute("SELECT id FROM jobs WHERE state='upload'"):
         (s.ROOT/row[0]).unlink(missing_ok=True)
@@ -25,11 +27,14 @@ with s.db() as d:
 
 @asynccontextmanager
 async def lifespan(app):
+    accounts.cleanup()
     p.cleanup()
     async def sweep():
         while True:
             await asyncio.sleep(45)
-            try:await asyncio.to_thread(p.cleanup)
+            try:
+                await asyncio.to_thread(p.cleanup)
+                await asyncio.to_thread(accounts.cleanup)
             except (OSError,s.sqlite3.Error):print("Media cleanup failed, retry scheduled")
     task=asyncio.create_task(sweep())
     try:yield
@@ -39,6 +44,13 @@ async def lifespan(app):
 
 app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url="/api/openapi.json")
 app.include_router(admin.router)
+app.include_router(accounts.router)
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+@app.exception_handler(RequestValidationError)
+async def validation(req,exc):
+    if req.url.path.startswith("/api/auth/"):return error(422,"اطلاعات فرم کامل یا معتبر نیست.")
+    return await request_validation_exception_handler(req,exc)
 app.include_router(google_login.router)
 rates=defaultdict(deque)
 
@@ -93,6 +105,7 @@ def token(req:Request): return req.cookies.get("sid","")
 def user(req:Request):
     u=s.account(token(req))
     if not u: raise HTTPException(401,"دوباره وارد حساب شوید.")
+    if u["phone"].startswith("google-"):raise Problem("ابتدا شماره موبایل را تأیید کنید.")
     return u["id"]
 
 def job(key:UUID,owner=Depends(user)):
@@ -119,16 +132,16 @@ class Edit(Model):
 def me(req:Request):
     u=s.account(token(req))
     with s.db() as d:
-        return {"google":google_login.enabled(),"user":u,"plans":b.plans(d),"quotes":{k:b.quote(d,u["id"] if u else "",k) for k in s.PLANS}}
+        return {"dev_sms":os.getenv("DEV_MAILBOX")=="1" and not accounts.configured("sms"),"legacy":os.getenv("ALLOW_LEGACY_LOGIN")=="1","google":google_login.enabled(),"user":u,"plans":b.plans(d),"quotes":{k:b.quote(d,u["id"] if u else "",k) for k in s.PLANS}}
 
 @app.post("/api/login")
 async def login(data:Login,req:Request,response:Response):
     if not limit(("ip",req.client.host),20,120) or not limit(("phone",data.phone),5,120):
         raise HTTPException(429,"دو دقیقه دیگر تلاش کنید.")
-    if data.code!="123456":
+    if os.getenv("ALLOW_LEGACY_LOGIN")!="1" or data.code!="123456":
         with s.db() as d:b.event(d,"user","ورود ناموفق کاربر")
         raise HTTPException(400,"کد آزمایشی درست نیست.")
-    response.set_cookie("sid",s.login(data.phone),httponly=True,samesite="strict",max_age=86400,
+    response.set_cookie("sid",s.login(data.phone,legacy=True),httponly=True,samesite="strict",max_age=86400,
                         secure=req.url.hostname!="127.0.0.1" or req.headers.get("origin","").startswith("https:"))
     return {"ok":True}
 

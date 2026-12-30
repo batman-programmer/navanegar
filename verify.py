@@ -17,7 +17,10 @@ def session():
             data=res.read()
             if res.headers.get_content_type()=="application/json": return json.loads(data)
             return data
-    request("login",{"phone":"09"+str(secrets.randbelow(10**9)).zfill(9),"code":"123456"})
+    if not request("me").get("dev_sms"):raise RuntimeError("Private simulated SMS required for test accounts")
+    ticket=request("auth/start",{"purpose":"register","phone":"09000"+str(secrets.randbelow(1000000)).zfill(6)})
+    password="Qa!7"+secrets.token_hex(14)
+    request("auth/finish",dict(ticket=ticket["ticket"],code=ticket["preview"]["sms"],first="Audio",last="Tester",password=password,confirm=password))
     return request
 
 if __name__=="__main__":

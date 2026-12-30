@@ -2,6 +2,7 @@ import unittest,tempfile,os
 from fastapi.testclient import TestClient
 tmp=tempfile.TemporaryDirectory()
 os.environ["DATA"]=tmp.name
+os.environ["ALLOW_LEGACY_LOGIN"]="1"
 import api
 from storage import db,uid,MAX
 
@@ -13,6 +14,7 @@ class TestAPI(unittest.TestCase):
     def test_flow(self):
         a,b=client(),client()
         for c,phone in ((a,"09121111111"),(b,"09121111112")):
+            api.s.login(phone)
             self.assertEqual(c.post("/api/login",json={"phone":phone,"code":"123456"}).status_code,200)
             self.assertTrue(c.get("/api/me").json()["user"])
         self.assertEqual(a.get("/").status_code,200)
@@ -68,3 +70,67 @@ class TestAPI(unittest.TestCase):
                 self.assertEqual(post(**{k:v}).status_code,403)
             q=parse_qs(urlparse(post().json()["url"]).query)
             self.assertEqual(q["redirect_uri"],["https://"+host+"/api/google/callback"])
+
+class PasswordTests(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        self.c=client()
+        api.rates.clear()
+        self.sent={}
+        self.enterContext(patch.object(api.accounts,"configured",return_value=True))
+        self.enterContext(patch.object(api.accounts,"deliver",side_effect=lambda ch,to,code,t:self.sent.update({ch:code})))
+        self.password="Tulip*Bright7Wave"
+
+    def start(self,purpose,**kw):
+        self.sent.clear()
+        r=self.c.post("/api/auth/start",json=dict(purpose=purpose,**kw))
+        self.assertEqual(r.status_code,200)
+        return dict(ticket=r.json()["ticket"],code=next(iter(self.sent.values()),""),mailcode=self.sent.get("email","") if len(self.sent)>1 else "")
+
+    def finish(self,t,password=""):
+        return self.c.post("/api/auth/finish",json=dict(**t,first="Sara",last="Smith",password=password,confirm=password)).status_code
+
+    def test_password(self):
+        phone="09000009011"
+        email="sample@example.org"
+        t=self.start("register",phone=phone,email=email)
+        self.assertEqual(self.finish(t,"weak"),409)
+        self.assertEqual(self.finish(t,self.password),200)
+        self.assertEqual(self.finish(t,self.password),409)
+        self.assertEqual(self.c.get("/api/me").json()["user"]["left_ms"],600000)
+        other=client()
+        self.assertEqual(other.post("/api/login",json=dict(phone=phone,code="123456")).status_code,409)
+        def login(name,pw):
+            return other.post("/api/auth/login",json=dict(identifier=name,password=pw)).status_code
+        self.assertEqual(login(email,self.password),200)
+        t=self.start("recover",channel="email",email=email)
+        new="Moon!Tree8Sunset"
+        self.assertEqual(self.finish(t,new),200)
+        for browser in (other,self.c):self.assertIsNone(browser.get("/api/me").json()["user"])
+        self.assertEqual(login(phone,self.password),409)
+        self.assertEqual(login(phone,new),200)
+        self.assertEqual(self.finish(t,self.password),409)
+
+    def test_phone_only(self):
+        phone="09000009012"
+        self.assertEqual(self.finish(self.start("register",phone=phone),self.password),200)
+        t=self.start("recover",phone=phone)
+        for _ in range(5):self.assertEqual(self.finish({**t,"code":"incorrect"},self.password),409)
+        self.assertEqual(self.finish(t,self.password),409)
+        t=self.start("recover",phone=phone)
+        with db() as d:d.execute("UPDATE challenges SET expires=0 WHERE id=?",(t["ticket"],))
+        self.assertEqual(self.finish(t,self.password),409)
+        self.assertEqual(self.c.post("/api/auth/start",json=dict(purpose="recover",phone=phone)).status_code,429)
+        api.rates.clear()
+        self.assertEqual(self.finish(self.start("recover",phone=phone),"RedBamboo!891"),200)
+
+    def test_google_phone(self):
+        import storage as s
+        phone="09000009013"
+        self.c.cookies.set("sid",s.login("google-mock"))
+        owner=self.c.get("/api/me").json()["user"]["id"]
+        self.assertEqual(self.c.get("/api/projects").status_code,409)
+        self.assertEqual(self.finish(self.start("google",phone=phone)),200)
+        self.assertEqual(s.account(s.login("google-mock"))["id"],owner)
+        self.assertEqual(self.c.get("/api/me").json()["user"]["phone"],phone)
+        self.assertEqual(client().post("/api/login",json=dict(phone=phone,code="123456")).status_code,409)

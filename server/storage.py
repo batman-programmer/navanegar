@@ -29,6 +29,7 @@ def init():
     with db() as d:
         d.executescript("""
         CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,phone TEXT UNIQUE,plan TEXT,left_ms INTEGER,expires INTEGER);
+        CREATE TABLE IF NOT EXISTS credentials(owner TEXT PRIMARY KEY,first TEXT,last TEXT,email TEXT UNIQUE,password TEXT,subject TEXT UNIQUE);
         CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,owner TEXT,expires INTEGER);
         CREATE TABLE IF NOT EXISTS payments(id TEXT PRIMARY KEY,owner TEXT,plan TEXT,amount INTEGER,created INTEGER);
         CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,owner TEXT,name TEXT,lang TEXT,created INTEGER,
@@ -42,10 +43,16 @@ def init():
         import projects
         projects.init(d)
 
-def login(phone):
+def login(phone,legacy=False):
     import backoffice as b
     token=secrets.token_urlsafe(32)
     with db() as d:
+        if legacy and not d.execute("SELECT 1 FROM users WHERE phone=?",(phone,)).fetchone():raise Problem("فقط حساب آزمایشی قبلی مجاز است. ثبت‌نام کنید.")
+        if phone.startswith("google-"):
+            mapped=d.execute("SELECT phone FROM users JOIN credentials ON owner=id WHERE subject=?",(phone,)).fetchone()
+            if mapped:phone=mapped[0]
+        elif d.execute("SELECT 1 FROM users JOIN credentials ON owner=id WHERE phone=?",(phone,)).fetchone():
+            raise Problem("با رمز عبور یا گوگل وارد شوید.")
         d.execute("INSERT OR IGNORE INTO users VALUES(?,?,'free',?,?)",(uid(),phone,600000,now()+MONTH))
         owner=d.execute("SELECT id FROM users WHERE phone=?",(phone,)).fetchone()[0]
         b.check(d,owner)
