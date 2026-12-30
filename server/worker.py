@@ -47,7 +47,7 @@ def run(job):
         message=str(e) if isinstance(e,Problem) else "تبدیل انجام نشد. مدل و وضعیت پردازشگر را بررسی کنید."
         with s.db() as d:
             (s.ROOT/(key+'.mp3')).unlink(missing_ok=True)
-            projects.fail(d,key,message+" اعتبار این بخش کسر نشد.")
+            if d.execute("SELECT 1 FROM jobs WHERE id=?",(key,)).fetchone():projects.fail(d,key,message+" اعتبار این بخش کسر نشد.")
     finally:
         signal.alarm(0)
         source.unlink(missing_ok=True)

@@ -107,3 +107,29 @@ class Test(unittest.TestCase):
         with s.db() as d:
             result=p.estimate(d,dict(owner=self.a,total=p.MAX_TIME,cursor=0))
             self.assertEqual(result["cost"],11990*550)
+
+    def test_retention(self):
+        import projects as p
+        from unittest.mock import patch
+        k=p.create(self.a,"voice.mp3","fa",5)
+        p.append(self.a,k,0,b"12345")
+        with s.db() as d:d.execute("UPDATE projects SET state='quote',total=3600000")
+        p.start(self.a,k,0,600000,False,0)
+        job=s.claim()
+        s.finish(job,600000,[dict(start=0,end=500,text="test")])
+        audio=s.ROOT/(job['id']+".mp3")
+        audio.write_bytes(b"test")
+        now=s.now()
+        with patch.object(s,"now",return_value=now+9*86400):
+            p.cleanup()
+            self.assertTrue(audio.exists())
+            s.edit(self.a,job["id"],0,["edited"])
+        with patch.object(s,"now",return_value=now+10*86400):
+            p.cleanup()
+            p.cleanup()
+            self.assertFalse(audio.exists())
+            self.assertFalse((s.ROOT/k).exists())
+            self.assertIsNone(s.owned(self.a,job["id"]))
+            with s.db() as d:
+                self.assertEqual(d.execute("SELECT COUNT(*) FROM projects").fetchone()[0],0)
+                self.assertEqual(d.execute("SELECT COUNT(*) FROM users").fetchone()[0],2)

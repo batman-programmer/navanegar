@@ -44,7 +44,7 @@ CMD ["python","worker.py"]
 
 FROM base AS api
 RUN pip install --no-cache-dir "fastapi>=0.120,<1" "uvicorn>=0.35,<1" "httpx>=0.28,<0.29"
-COPY server/admin.py server/test_admin.py server/api.py server/test_api.py ./
+COPY server/google_login.py server/admin.py server/test_admin.py server/api.py server/test_api.py ./
 COPY --from=ui /ui/out /static
 USER 10001:10001
 RUN APP_ENV=development python -m unittest -v test_api test_admin
