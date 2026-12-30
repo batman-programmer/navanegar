@@ -3,6 +3,7 @@ import {useEffect,useState,useRef} from "react"
 import {Moon,Sun,LogIn,CloudUpload,ShieldCheck,AudioLines,FileText,ArrowLeft,Clock3,Download,PenLine,Check,X,ChevronDown,LogOut,Plus,Languages,Music2,Music,Headphones,Menu} from "lucide-react"
 import {api,fa,en,num,go,date,clock,states,Job,Profile} from "./common"
 import {ProjectView,Recent,upload} from "./projects"
+import Auth from "./auth"
 import Editor from "./editor"
 
 import {draft} from "./draft"
@@ -15,7 +16,7 @@ export default function Page(){
  const [route,R]=useState("home"),[dark,D]=useState(false),[menu,M]=useState(false)
  const [profile,P]=useState<Profile>(),[file,F]=useState<File>(),[error,E]=useState(""),[notice,N]=useState("")
  const [next,T]=useState("dashboard"),[busy,B]=useState(false),[lang,L]=useState("fa")
- const [progress,U]=useState(-1),[drag,G]=useState(false),[phone,H]=useState(""),[code,C]=useState("")
+ const [progress,U]=useState(-1),[drag,G]=useState(false)
  const [choice,Q]=useState(""),[jobs,J]=useState<Job[]>(),picker=useRef<HTMLInputElement>(null)
  const [volatile,V]=useState(false),[savingDraft,SD]=useState(false)
  const [items,I]=useState([])
@@ -51,7 +52,7 @@ export default function Page(){
  if(["dashboard","editor","upload","project"].includes(page)&&!user&&location.hash==="#"+route){T(route);go("login")}
  },[route,profile])
  useEffect(()=>{
- if(!user||page!=="dashboard")return
+ if(!user||user.phone.startsWith("google-")||page!=="dashboard")return
  let active=true,t:ReturnType<typeof setTimeout>
  async function poll(){
  try{
@@ -138,16 +139,10 @@ export default function Page(){
  <main>{error&&<div role="alert">{error}<button onClick={()=>profile?E(""):location.reload()}>{profile?"بستن":"تلاش مجدد"}</button></div>}
  {notice&&<p role="status">{notice}</p>}
  {!profile&&!error&&<p role="status">در حال دریافت اطلاعات…</p>}
- {page==="login"?<form className="card login" onSubmit={e=>{e.preventDefault();act(async()=>{await api("login",{phone,code});await refresh();C("");go(file?"upload":next)})}}>
- <h1>ورود به نوانگار</h1>
+ {user?.phone.startsWith("google-")||["login","register","forgot","legacy"].includes(page)?<Auth key={user?.phone||page} mode={user?.phone.startsWith("google-")?"google":page} profile={profile} failed={id==="google-error"} google={volatile?undefined:google}
+ done={async()=>{await refresh();go(file?"upload":next)}} leave={async()=>{await api("logout",{});await refresh();go("login")}}>
  {file&&<div className="pending"><AudioLines/><bdi>{file.name}</bdi><small>{volatile?"فضای مرورگر کافی نیست. در همین صفحه با شماره وارد شوید.":"فایل در همین مرورگر محفوظ است. بعد از ورود، ارسال را تأیید کنید."}</small><button type="button" onClick={()=>{void discard();T("dashboard");go("home")}}>حذف انتخاب</button></div>}
- {id==="google-error"&&<p role="alert">ورود با گوگل انجام نشد. دوباره تلاش کنید یا با شماره وارد شوید.</p>}
- <button type="button" className="outline google" disabled={!profile?.google||busy||volatile} onClick={()=>act(google)}><b aria-hidden>G</b>ورود با گوگل</button>
- {profile&&!profile.google&&<small>ورود با گوگل در این محیط هنوز فعال نشده است.</small>}
- <p>ورود آزمایشی با شمارهٔ فرضی و کد ۱۲۳۴۵۶</p>
- <label>شماره موبایل<input required inputMode="numeric" dir="ltr" placeholder="۰۹۱۲۳۴۵۶۷۸۹" maxLength={11} value={fa(phone)} onChange={e=>H(en(e.target.value).replace(/\D/g,""))}/></label>
- <label>کد آزمایشی<input required dir="ltr" inputMode="numeric" maxLength={6} value={fa(code)} onChange={e=>C(en(e.target.value).replace(/\D/g,""))}/></label>
- <button className="primary" disabled={busy}>{busy?"کمی صبر کنید…":"ورود آزمایشی"}<ArrowLeft/></button></form>
+ </Auth>
  :page==="pricing"?<>{plan&&plan[2]>0?<div className="card checkout"><h2>پرداخت آزمایشی · {plan[0]}</h2>{quotes?.[selected]?.offer&&<p><del>{num(plan[2])} تومان</del> · تخفیف {quotes[selected].title} · {num(plan[2]-quotes[selected].amount)} تومان</p>}<p>{num(quotes?.[selected]?.amount??plan[2])} تومان برای {num(plan[1])} دقیقه در ۳۰ روز. اعتبار فعلی جایگزین می‌شود. پولی برداشت نمی‌شود.</p>
  <button className="primary" disabled={busy} onClick={()=>user?act(async()=>{
  const key=sessionStorage.getItem("pay"+selected)||crypto.randomUUID()
