@@ -62,6 +62,10 @@ async def protect(req:Request,next_call):
     host=req.headers.get("host")
     if not host or host not in ("localhost:8080","127.0.0.1:8080",cloud):
         return error(403,"فقط روی رایانه محلی باز کنید.")
+    # Only the configured Codespaces HTTPS tunnel may supply the public host.
+    tunnel=bool(cloud and host in ("localhost:8080","127.0.0.1:8080") and
+        req.headers.get("x-forwarded-host")==cloud and req.headers.get("x-forwarded-proto")=="https")
+    req.state.external_host=cloud if tunnel else host
     path=req.url.path
     if path.startswith("/api/"):
         if not limit(req.client.host,900):
@@ -71,6 +75,8 @@ async def protect(req:Request,next_call):
             if cloud:origins.add("https://"+cloud)
             if path=="/api/google/start" and not limit(("google",req.client.host),15,120):return error(429,"دو دقیقه صبر کنید.")
             if path=="/api/admin/login" and not limit("staff",12,120):return error(429,"دو دقیقه صبر کنید.")
+            if tunnel and req.headers.get("sec-fetch-site")=="same-origin":
+                origins.add("https://"+host)
             if req.headers.get("origin") not in origins or req.headers.get("x-nevis")!="1":
                 return error(403,"از همین سایت درخواست بفرستید.")
             size=req.headers.get("content-length","")
