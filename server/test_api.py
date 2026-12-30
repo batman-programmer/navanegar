@@ -52,3 +52,19 @@ class TestAPI(unittest.TestCase):
             self.assertEqual(a.get("/api/me").json()["user"]["left_ms"],600000)
             self.assertIn("error",a.get(path,follow_redirects=False).headers["location"])
             auth.assert_called_once()
+
+    def test_codespaces_origin(self):
+        from unittest.mock import patch
+        from urllib.parse import urlparse,parse_qs
+        import google_login as g
+        host="example-8080.app.github.dev"
+        h={"Host":"localhost:8080","Origin":"https://localhost:8080","X-Forwarded-Host":host,
+           "X-Forwarded-Proto":"https","Sec-Fetch-Site":"same-origin"}
+        c=client()
+        with patch.object(api,"cloud",host),patch.object(g,"enabled",return_value=True):
+            def post(**changes):return c.post("/api/google/start",json={},headers={**h,**changes})
+            for k,v in [("X-Forwarded-Host","other.app.github.dev"),("Origin","https://other.invalid"),
+                        ("Sec-Fetch-Site","cross-site"),("X-Nevis","0"),("X-Forwarded-Proto","http")]:
+                self.assertEqual(post(**{k:v}).status_code,403)
+            q=parse_qs(urlparse(post().json()["url"]).query)
+            self.assertEqual(q["redirect_uri"],["https://"+host+"/api/google/callback"])

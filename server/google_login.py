@@ -15,7 +15,7 @@ def enabled():
     return bool(client and secret)
 
 def callback(req):
-    host=req.headers["host"]
+    host=req.state.external_host
     return ("https://" if host.endswith(".app.github.dev") else "http://")+host+"/api/google/callback"
 
 @router.post("/api/google/start")
