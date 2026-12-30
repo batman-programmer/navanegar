@@ -8,6 +8,11 @@ import Editor from "./editor"
 
 import {draft} from "./draft"
 
+const authPages=["login","register","forgot","legacy","welcome"]
+function replaceRoute(dest:string){
+ history.replaceState(null,"","#"+dest)
+ window.dispatchEvent(new Event("hashchange"))
+}
 function Artwork(){
  return <div className="soundmark" aria-hidden>{Array.from({length:39},(_,i)=><i key={i} style={{height:8+Math.round(Math.abs(Math.cos(i*1.72))*Math.sin(Math.PI*i/38)*58)}}/>)}<b><AudioLines/></b></div>
 }
@@ -23,7 +28,32 @@ export default function Page(){
  const [page,id]=route.split("/")
  const user=profile?.user,plans:Profile["plans"]=profile?.plans||{}
  const quotes=profile?.quotes
- const refresh=()=>api("me").then(P)
+ const revision=useRef(0)
+ async function refresh(){
+ const seq=++revision.current
+ const data:Profile=await api("me")
+ if(seq===revision.current)P(data)
+ return data
+ }
+ useEffect(()=>{
+ function sync(){refresh().catch(fail)}
+ function visible(){if(!document.hidden)sync()}
+ function changed(e:StorageEvent){if(e.key==="nav-account")sync()}
+ window.addEventListener("focus",sync)
+ window.addEventListener("storage",changed)
+ window.addEventListener("nav-expired",sync)
+ document.addEventListener("visibilitychange",visible)
+ return ()=>{
+ window.removeEventListener("focus",sync)
+ window.removeEventListener("storage",changed)
+ window.removeEventListener("nav-expired",sync)
+ document.removeEventListener("visibilitychange",visible)
+ }
+ },[])
+ useEffect(()=>{
+ J(undefined);I([])
+ if(profile)localStorage.setItem("nav-account",crypto.randomUUID())
+ },[user?.phone])
  useEffect(()=>{if(page==="pricing")refresh().catch(fail)},[route])
  function fail(e:unknown){E(e instanceof Error&&e.message!=="Failed to fetch"?e.message:"اتصال برقرار نشد. دوباره تلاش کنید.")}
  useEffect(()=>{
@@ -38,9 +68,8 @@ export default function Page(){
  async function restore(){
  const f=await draft("read").catch(()=>undefined)
  if(f){F(f);T("upload")}
- const data:Profile=await api("me")
- P(data)
- if(location.hash==="#welcome"||location.hash==="#login"&&data.user)go(data.user?(f?"upload":sessionStorage.getItem("login-next")||"dashboard"):"login")
+ const data=await refresh()
+ if(location.hash==="#welcome"&&!data.user)replaceRoute("login")
  else if(f&&(!location.hash||location.hash==="#home"))go(data.user?"upload":"login")
  }
  restore().catch(fail)
@@ -49,7 +78,13 @@ export default function Page(){
  },[])
  useEffect(()=>{
  if(!profile)return
- if(["dashboard","editor","upload","project"].includes(page)&&!user&&location.hash==="#"+route){T(route);go("login")}
+ if(user&&!user.phone.startsWith("google-")&&authPages.includes(page)&&location.hash==="#"+route){
+ const dest=page==="welcome"?sessionStorage.getItem("login-next"):next
+ sessionStorage.removeItem("login-next")
+ replaceRoute(file?"upload":dest||"dashboard")
+ return
+ }
+ if(["dashboard","editor","upload","project"].includes(page)&&!user&&location.hash==="#"+route){T(route);replaceRoute("login")}
  },[route,profile])
  useEffect(()=>{
  if(!user||user.phone.startsWith("google-")||page!=="dashboard")return
@@ -139,8 +174,8 @@ export default function Page(){
  <main>{error&&<div role="alert">{error}<button onClick={()=>profile?E(""):location.reload()}>{profile?"بستن":"تلاش مجدد"}</button></div>}
  {notice&&<p role="status">{notice}</p>}
  {!profile&&!error&&<p role="status">در حال دریافت اطلاعات…</p>}
- {user?.phone.startsWith("google-")||["login","register","forgot","legacy"].includes(page)?<Auth key={user?.phone||page} mode={user?.phone.startsWith("google-")?"google":page} profile={profile} failed={id==="google-error"} google={volatile?undefined:google}
- done={async()=>{await refresh();go(file?"upload":next)}} leave={async()=>{await api("logout",{});await refresh();go("login")}}>
+ {user?.phone.startsWith("google-")||(!user&&!!profile&&authPages.includes(page))?<Auth key={user?.phone||page} mode={user?.phone.startsWith("google-")?"google":page} profile={profile} failed={id==="google-error"} google={volatile?undefined:google}
+ done={async()=>{const data=await refresh();if(!data.user)throw Error("نشست ذخیره نشد. کوکی‌های سایت را فعال کنید.");replaceRoute(file?"upload":next)}} leave={async()=>{await api("logout",{});await refresh();go("login")}}>
  {file&&<div className="pending"><AudioLines/><bdi>{file.name}</bdi><small>{volatile?"فضای مرورگر کافی نیست. در همین صفحه با شماره وارد شوید.":"فایل در همین مرورگر محفوظ است. بعد از ورود، ارسال را تأیید کنید."}</small><button type="button" onClick={()=>{void discard();T("dashboard");go("home")}}>حذف انتخاب</button></div>}
  </Auth>
  :page==="pricing"?<>{plan&&plan[2]>0?<div className="card checkout"><h2>پرداخت آزمایشی · {plan[0]}</h2>{quotes?.[selected]?.offer&&<p><del>{num(plan[2])} تومان</del> · تخفیف {quotes[selected].title} · {num(plan[2]-quotes[selected].amount)} تومان</p>}<p>{num(quotes?.[selected]?.amount??plan[2])} تومان برای {num(plan[1])} دقیقه در ۳۰ روز. اعتبار فعلی جایگزین می‌شود. پولی برداشت نمی‌شود.</p>
@@ -151,7 +186,7 @@ export default function Page(){
  await api("demo-pay",{plan:selected,key,expected:quote.amount,minutes:quote.minutes,offer:quote.offer});sessionStorage.removeItem("pay"+selected);await refresh();Q("");history.replaceState(null,"","#pricing");R("pricing");N("پرداخت آزمایشی موفق بود. اعتبار در داشبورد به‌روز شد.")
  }):enter("pricing/"+selected)}>{user?"تأیید پرداخت آزمایشی":"ورود برای پرداخت آزمایشی"}</button>
  <button onClick={()=>{Q("");go("pricing")}}>انصراف</button></div>:pricing}</>
- :page==="dashboard"?user&&<section><div className="row"><h1>داشبورد</h1><button disabled={busy} onClick={()=>act(async()=>{await api("logout",{});J(undefined);await discard();P({...profile!,user:null});go("home")})}>خروج<LogOut/></button></div>
+ :page==="dashboard"?user&&<section><div className="row"><h1>داشبورد</h1><button disabled={busy} onClick={()=>act(async()=>{await api("logout",{});revision.current++;J(undefined);await discard();P({...profile!,user:null});go("home")})}>خروج<LogOut/></button></div>
  <div className="card row wrap"><div><h3>اشتراک {plans[user.plan][0]}</h3><p>{num(Math.floor(user.left_ms/600)/100)} دقیقه باقی‌مانده · تا {date(user.expires)}</p><a href="#pricing">تغییر اشتراک</a></div>
  <a className="primary" href="#upload"><Plus/>فایل جدید</a></div>
  {user.left_ms<=120000&&<p role="status">{user.left_ms?"حداکثر ۲ دقیقه اعتبار دارید.":"اعتبار تبدیل تمام شده است."} <a href="#pricing">افزایش اعتبار</a></p>}

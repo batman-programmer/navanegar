@@ -21,7 +21,7 @@ export async function upload(f:File,lang:string,progress:(n:number)=>void,resume
  while(pos<f.size){
   const block=f.slice(pos,pos+4194304)
   const r=await fetch(path+"/chunk?offset="+pos,{method:"PUT",headers:{"X-Nevis":"1"},body:block}).catch(()=>null)
-  if(r?.status===401)go("login")
+  if(r?.status===401)window.dispatchEvent(new Event("nav-expired"))
   if(!r?.ok)throw Error((await r?.json().catch(()=>null))?.detail||"ارسال متوقف شد. از داشبورد همان فایل را انتخاب کنید تا ادامه پیدا کند.")
   pos+=block.size
   progress(Math.floor(pos/f.size*100))
