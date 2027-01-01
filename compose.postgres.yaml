@@ -9,7 +9,14 @@ x-db: &db
 services:
   api:
     extends: {file: compose.base.yaml, service: api}
-    environment: *db
+    environment:
+      <<: *db
+      APP_ENV: production
+      ALLOW_LEGACY_LOGIN: "0"
+      DEV_MAILBOX: "0"
+      CODESPACE_NAME: ""
+      PUBLIC_HOST: ${PUBLIC_HOST:?set PUBLIC_HOST}
+      SMTP_PORT: ${SMTP_PORT:-465}
     volumes: [local:/data]
     secrets: [pg_ca, pg_password]
   gateway:
@@ -21,7 +28,9 @@ services:
     extends: {file: compose.base.yaml, service: worker}
     depends_on:
       gateway: {condition: service_healthy}
-    environment: *db
+    environment:
+      <<: *db
+      APP_ENV: production
     secrets: [pg_ca, pg_password]
     volumes: [local:/data]
 

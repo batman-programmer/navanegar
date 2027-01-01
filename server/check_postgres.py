@@ -19,7 +19,7 @@ def run():
     # New databases only, on a runner destroyed at the end of the job.
     with psycopg.connect(dbname="postgres",autocommit=True) as admin:
         os.environ["PGDATABASE"]="navtest_discovery"
-        targets=["test_api","test_admin.Integration","test_database","test_postgres"]
+        targets=["test_api","test_admin.Integration","test_database","test_postgres","test_production"]
         for suite in ("test_core.Test","test_admin.Rules"):
             import unittest
             module,cls=suite.split(".")

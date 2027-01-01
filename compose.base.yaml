@@ -17,7 +17,7 @@ services:
       GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
       CODESPACE_NAME: "${CODESPACE_NAME:-}"
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${NAV_HTTP_PORT:-8080}:8080"
     read_only: true
     tmpfs: ["/tmp:size=32m"]
     cap_drop: [ALL]

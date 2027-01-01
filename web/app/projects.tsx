@@ -3,7 +3,7 @@ import {useEffect,useState} from "react"
 import {api,fa,num,go,date,states} from "./common"
 
 type Part={id:string,state:string,offset:number,length:number,progress:number}
-type Project={purge_at:number|null,id:string,name:string,size:number,state:string,received:number,updated:number,
+type Project={demo:boolean,purge_at:number|null,id:string,name:string,size:number,state:string,received:number,updated:number,
  total:number,cursor:number,target:number,left:number,cost:number,rate:number,short:number,rest:number,error:string,parts:Part[]}
 const labels:Record<string,string>={upload:"ارسال ناتمام",pending:"در صف بررسی",scanning:"در حال اندازه‌گیری",quote:"بررسی هزینه",active:"در حال تبدیل",done:"آماده",invalid:"فایل نامعتبر",expired:"اصل فایل منقضی شد"}
 const time=(n:number)=>{
@@ -79,16 +79,17 @@ export function ProjectView({id}:{id:string}){
  <div className="row wrap"><span>قابل تبدیل با اعتبار فعلی</span><strong>{time(usable)} · ۰ تومان</strong></div>
  <p>شروع از {time(p.cursor)} · تقسیم خودکار به بخش‌های حداکثر ۳۰ دقیقه‌ای. اعتبار هر بخش بعد از موفقیت کسر می‌شود.</p>
  {p.short>0?<><p role="status">{p.left?"اعتبار برای کل فایل کافی نیست.":"اعتبار شما تمام شده است."} کسری {time(p.short)} است. با انتخاب تبدیل محدود، بعداً می‌توانید از محل توقف ادامه دهید.</p>
+ {!p.demo?<><small>شارژ آنلاین هنوز فعال نیست.</small>{usable>0&&<button disabled={busy} className="primary" onClick={()=>start(false)}>تبدیل تا {time(p.cursor+usable)} · ۰ تومان</button>}</>:<>
  <div className="row wrap"><span>هزینهٔ تکمیل کل فایل</span><strong>{num(p.cost)} تومان</strong></div>
  <small>شارژ تکمیلی آزمایشی بر اساس هر دقیقه {num(p.rate)} تومان، متناسب با زمان دقیق و با گرد کردن مبلغ به بالا. تخفیف اشتراک شامل این شارژ نمی‌شود.</small>
  {confirm?<><p>با تأیید، اعتبار کسری اضافه و تبدیل کامل شروع می‌شود. پول واقعی برداشت نمی‌شود.</p><button disabled={busy} className="primary" onClick={()=>start(true)}>تأیید پرداخت آزمایشی {num(p.cost)} تومان و تبدیل</button><button disabled={busy} onClick={()=>C(false)}>بازگشت</button></>:<>
  {usable>0&&<button disabled={busy} className="primary" onClick={()=>start(false)}>تبدیل تا {time(p.cursor+usable)} · ۰ تومان</button>}
  <button disabled={busy} className={usable?"outline":"primary"} onClick={()=>C(true)}>تکمیل با شارژ آزمایشی · {num(p.cost)} تومان</button>
- <a href="#pricing">مقایسهٔ اشتراک‌ها</a></>}</>:<button className="primary" disabled={busy} onClick={()=>start(false)}>تبدیل باقی‌مانده · ۰ تومان</button>}
+ <a href="#pricing">مقایسهٔ اشتراک‌ها</a></>}</>}</>:<button className="primary" disabled={busy} onClick={()=>start(false)}>تبدیل باقی‌مانده · ۰ تومان</button>}
  <small>فایل بدون تبدیل پس از ۷ روز بی‌فعالیتی حذف می‌شود. از اولین تبدیل موفق حداکثر ۱۰ روز برای تکمیل و دانلود فرصت دارید.</small>
  </>}
  {p.cursor>0&&<><div className="row wrap">{["txt","srt"].map(f=><a className="outline" download key={f} href={"/api/"+path+"/download/"+f}>دانلود بخش‌های آماده · {f.toUpperCase()}</a>)}</div>
- {p.left<=120000&&<p>اعتبار باقی‌مانده {time(p.left)} است. <a href="#pricing">افزایش اعتبار</a></p>}</>}
+ {p.left<=120000&&<p>اعتبار باقی‌مانده {time(p.left)} است. {p.demo&&<a href="#pricing">افزایش اعتبار</a>}</p>}</>}
  </div>
  {p.cursor>0&&<><h2 className="mt-8">پخش و ویرایش</h2>{p.parts.filter(a=>a.state==="ready").map((a,i)=><a key={a.id} href={"#editor/"+a.id} className="row card wrap"><strong>بخش {num(i+1)}</strong><span>{time(a.offset)} تا {time(a.offset+a.length)}</span></a>)}</>}
  </>}</section>

@@ -61,6 +61,7 @@ if __name__=="__main__":
                 (s.ROOT/(row[0]+suffix)).unlink(missing_ok=True)
             projects.fail(d,row[0],"پردازش متوقف شد. ادامه را بزنید. اعتبار این بخش کسر نشد.")
         d.execute("UPDATE projects SET state='pending' WHERE state='scanning'")
+    s.Path("/tmp/worker.ready").touch()
     last_clean=0
     scan=True
     while True:

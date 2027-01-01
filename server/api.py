@@ -15,8 +15,9 @@ space=os.getenv('CODESPACE_NAME','')
 cloud=space+'-8080.app.github.dev' if re.fullmatch('[a-z0-9-]+',space) else None
 from media import Problem,export
 
-if os.getenv("APP_ENV")!="development":
-    raise RuntimeError("Demo disabled outside development")
+from runtime import production_host, proxy_client
+public_host=production_host(os.environ)
+demo=public_host is None
 import accounts
 s.init()
 with s.db() as d:
@@ -34,14 +35,14 @@ async def lifespan(app):
             try:
                 await asyncio.to_thread(p.cleanup)
                 await asyncio.to_thread(accounts.cleanup)
-            except (OSError,s.Errors):print("Media cleanup failed, retry scheduled")
+            except (OSError,*s.Errors):print("Media cleanup failed, retry scheduled")
     task=asyncio.create_task(sweep())
     try:yield
     finally:
         task.cancel()
         await asyncio.gather(task,return_exceptions=True)
 
-app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url="/api/openapi.json")
+app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url="/api/openapi.json" if demo else None)
 app.include_router(admin.router)
 app.include_router(accounts.router)
 from fastapi.exceptions import RequestValidationError
@@ -77,18 +78,23 @@ for db_error in s.Errors:
 @app.middleware("http")
 async def protect(req:Request,next_call):
     host=req.headers.get("host")
-    if not host or host not in ("localhost:8080","127.0.0.1:8080",cloud):
+    if public_host:
+        address=proxy_client(req.headers,public_host)
+        if not address:return error(403,"درخواست نامعتبر است.")
+        req.scope["client"]=(address,0)
+    elif not host or host not in ("localhost:8080","127.0.0.1:8080","localhost:18080","127.0.0.1:18080",cloud):
         return error(403,"فقط روی رایانه محلی باز کنید.")
     # Only the configured Codespaces HTTPS tunnel may supply the public host.
     tunnel=bool(cloud and host in ("localhost:8080","127.0.0.1:8080") and
         req.headers.get("x-forwarded-host")==cloud and req.headers.get("x-forwarded-proto")=="https")
     req.state.external_host=cloud if tunnel else host
+    req.state.https=bool(public_host or tunnel or (cloud and host==cloud))
     path=req.url.path
     if path.startswith("/api/"):
         if not limit(req.client.host,900):
             return error(429,"یک دقیقه صبر کنید و دوباره تلاش کنید.")
         if req.method not in ("GET","HEAD"):
-            origins={"http://"+host} if host!=cloud else set()
+            origins={"https://"+public_host} if public_host else ({"http://"+host} if host!=cloud else set())
             if cloud:origins.add("https://"+cloud)
             if path=="/api/google/start" and not limit(("google",req.client.host),15,120):return error(429,"دو دقیقه صبر کنید.")
             if path=="/api/admin/login" and not limit("staff",12,120):return error(429,"دو دقیقه صبر کنید.")
@@ -100,6 +106,7 @@ async def protect(req:Request,next_call):
             if not size.isdigit() or len(size)>10 or int(size)>(p.CHUNK if path.endswith("/chunk") else 2_000_000):
                 return error(413,"حجم درخواست بیش از حد است.")
     res=await next_call(req)
+    if public_host:res.headers["Strict-Transport-Security"]="max-age=31536000"
     res.headers.update({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY",
         "Referrer-Policy":"no-referrer","Cross-Origin-Resource-Policy":"same-origin",
         "Content-Security-Policy":"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
@@ -133,13 +140,19 @@ class Edit(Model):
     version:int=Field(ge=0,lt=2**31)
     texts:list[str]=Field(min_length=1,max_length=20000)
 
+@app.get("/api/ready")
+def ready():
+    with s.db(read=True) as d:
+        if not d.execute("SELECT 1 FROM tariffs WHERE plan='free'").fetchone():
+            raise HTTPException(503)
+    return {"ok":True,"environment":os.environ["APP_ENV"]}
+
 @app.get("/api/me")
 def me(req:Request):
     u=s.account(token(req))
     with s.db(read=True) as d:
-        return {"dev_sms":os.getenv("DEV_MAILBOX")=="1" and not accounts.configured("sms"),"legacy":os.getenv("ALLOW_LEGACY_LOGIN")=="1","google":google_login.enabled(),"user":u,"plans":b.plans(d),"quotes":{k:b.quote(d,u["id"] if u else "",k) for k in s.PLANS}}
+        return {"demo":demo,"dev_sms":demo and os.getenv("DEV_MAILBOX")=="1" and not accounts.configured("sms"),"legacy":demo and os.getenv("ALLOW_LEGACY_LOGIN")=="1","google":google_login.enabled(),"user":u,"plans":b.plans(d),"quotes":{k:b.quote(d,u["id"] if u else "",k) for k in s.PLANS}}
 
-@app.post("/api/login")
 async def login(data:Login,req:Request,response:Response):
     if not limit(("ip",req.client.host),20,120) or not limit(("phone",data.phone),5,120):
         raise HTTPException(429,"دو دقیقه دیگر تلاش کنید.")
@@ -158,7 +171,6 @@ def logout(req:Request,response:Response):
     response.delete_cookie("sid",secure=req.url.hostname!="127.0.0.1" or req.headers.get("origin","").startswith("https:"),httponly=True,samesite="strict")
     return {"ok":True}
 
-@app.post("/api/demo-pay")
 def pay(data:Pay,owner=Depends(user)):
     expected=(data.expected,data.minutes,str(data.offer) if data.offer else None)
     if data.expected is None:raise Problem("لطفاً تعرفه را تازه کنید.")
@@ -168,6 +180,10 @@ def pay(data:Pay,owner=Depends(user)):
 def jobs(owner=Depends(user)):
     with s.db(read=True) as d:
         return [dict(row) for row in d.execute("SELECT id,name,created,state,progress,duration FROM jobs WHERE owner=%s AND id NOT IN (SELECT job FROM parts) ORDER BY created DESC LIMIT 50",(owner,))]
+
+if demo:
+    app.post("/api/login")(login)
+    app.post("/api/demo-pay")(pay)
 
 class NewProject(Model):
     name:str=Field(max_length=166)
@@ -202,7 +218,7 @@ def detail(key:UUID,owner=Depends(user)):
         item=p.get(d,owner,str(key))
         parts=b.rows(d,"""SELECT j.id,j.state,j.progress,a.offset,a.length FROM parts a JOIN jobs j ON a.job=j.id
                   WHERE a.project=%s AND j.owner=%s AND j.state!='failed' ORDER BY a.offset""",(str(key),owner))
-        return {**item,**p.estimate(d,item),"parts":parts}
+        return {**item,**p.estimate(d,item),"parts":parts,"demo":demo}
 
 @app.post("/api/projects/{key}/start")
 def start(key:UUID,data:Confirm,owner=Depends(user)):

@@ -1,6 +1,7 @@
 """Resumable source uploads and sequential ASR parts. All durations in ms."""
 import os,shutil,subprocess
 import storage as s
+from runtime import demo_allowed
 import backoffice as b
 from media import Problem, stamp
 
@@ -77,6 +78,8 @@ def enqueue(d,p):
     d.execute("INSERT INTO parts VALUES(%s,%s,%s,%s)",(key,p['id'],p['cursor'],length))
 
 def start(owner,key,cursor,left,full,cost):
+    if (full or cost) and not demo_allowed():
+        raise Problem("پرداخت آنلاین هنوز فعال نیست. تبدیل با اعتبار فعلی را انتخاب کنید.")
     with s.db() as d:
         b.check(d,owner)
         p=get(d,owner,key)

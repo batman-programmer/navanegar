@@ -1,0 +1,26 @@
+services:
+  api:
+    image: ${API_IMAGE:?missing API_IMAGE}
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import os,json,urllib.request as u
+          req=u.Request('http://127.0.0.1:8080/api/ready',headers={'Host':os.getenv('PUBLIC_HOST','127.0.0.1:8080'),'X-Real-IP':'127.0.0.1','X-Forwarded-Proto':'https'})
+          assert json.load(u.urlopen(req,timeout=4))=={'ok':True,'environment':os.environ['APP_ENV']}
+      interval: 5s
+      timeout: 6s
+      retries: 15
+  worker:
+    image: ${WORKER_IMAGE:?missing WORKER_IMAGE}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/worker.ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  gateway:
+    image: ${GATEWAY_IMAGE:?missing GATEWAY_IMAGE}

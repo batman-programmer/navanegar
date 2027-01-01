@@ -1,6 +1,6 @@
 # PostgreSQL مدیریت‌شده برای نوانگار
 
-این مسیر برای تست خصوصی روی سرور است. ورود و پرداخت آزمایشی فعال‌اند. دامنه را به این نسخه وصل نکنید.
+فایل compose.postgres.yaml برای محیط اصلی است. ورود و پرداخت آزمایشی غیرفعال‌اند. برای انتشار با تصاویر آماده از [راهنمای انتشار](DEPLOY.md) استفاده کنید. دستورهای ساخت دستی این صفحه را هم‌زمان با آن مسیر اجرا نکنید.
 
 پیش از شروع، رمز افشاشده را عوض کنید و دسترسی دیتابیس را به سرور محدود کنید. از داده‌ها و فایل‌های قبلی بکاپ بگیرید. این نسخه فقط PostgreSQL را می‌خواند، از دیتابیس قدیمی داده‌ای وارد نمی‌کند و فایل‌های آن را هم حذف نمی‌کند. اگر حساب‌ها، اعتبار یا متن‌های قبلی را نیاز دارید، پیش از تغییر سرویس، انتقال جداگانه را با نسخهٔ قبلی پروژه (69a006e) روی کپی داده‌ها آزمایش کنید.
 
@@ -31,6 +31,8 @@ chmod 400 /etc/navanegar/pgpass
 
 ```dotenv
 COMPOSE_FILE=compose.postgres.yaml
+PUBLIC_HOST=nava-negar.ir
+# Copy real SMS and SMTP settings from deploy/production.env.example
 PGHOST=replace-with-host
 PGPORT=5432
 PGDATABASE=replace-with-database
@@ -55,7 +57,7 @@ docker compose -f compose.postgres.yaml run --rm --no-deps api python -c "from p
 ```bash
 docker compose -f compose.postgres.yaml up -d --no-build
 docker compose -f compose.postgres.yaml ps
-curl -fsS http://127.0.0.1:8080/api/me
+curl -fsS -H 'Host: nava-negar.ir' -H 'X-Real-IP: 127.0.0.1' -H 'X-Forwarded-Proto: https' http://127.0.0.1:8080/api/ready
 for svc in api worker; do
   docker compose -f compose.postgres.yaml exec -T "$svc" python - <<'PY'
 import storage as s
