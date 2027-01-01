@@ -33,12 +33,86 @@ jobs:
           sudo touch /static/index.html
           pip install "psycopg[binary,pool]>=3.2.6,<3.4" "fastapi>=0.120,<1" "httpx>=0.28,<0.29"
           docker compose -f compose.yaml config --quiet
-          docker compose -f compose.postgres.yaml config --quiet
+          API_IMAGE=nav-api WORKER_IMAGE=nav-worker GATEWAY_IMAGE=nav-gateway docker compose -f compose.postgres.yaml -f compose.images.yaml config --quiet
           docker compose -f compose.yaml up -d --wait postgres gateway
           docker compose -f compose.yaml exec -T postgres bash -ec 'PGPASSWORD="$(cat /run/localdb/password)" psql -h 127.0.0.1 -U navanegar_app -d navanegar -v ON_ERROR_STOP=1 -c "SELECT 1"'
+          python -m unittest discover -s deploy -v
           cd server
+          python -m unittest -v test_runtime
           python check_postgres.py
         env:
+          PUBLIC_HOST: nava-negar.ir
           PGDATABASE: postgres
           PG_CA_FILE: /dev/null
           PG_PASSWORD_FILE: /dev/null
+  images:
+    needs: integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      manifest: ${{ steps.publish.outputs.manifest }}
+    env:
+      API_IMAGE: ghcr.io/batman-programmer/navanegar-api:${{ github.sha }}
+      WORKER_IMAGE: ghcr.io/batman-programmer/navanegar-worker:${{ github.sha }}
+      GATEWAY_IMAGE: ghcr.io/batman-programmer/navanegar-gateway:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify isolated stack
+        run: |
+          set -euo pipefail
+          for service in api worker gateway; do
+            docker build --target "$service" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "ghcr.io/batman-programmer/navanegar-$service:$GITHUB_SHA" .
+          done
+          docker compose -p navci -f compose.yaml -f compose.images.yaml up -d --no-build --wait --wait-timeout 180
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng
+          espeak-ng -v fa -s 130 -w /tmp/fa.wav 'سلام دوستان امروز یک آزمایش تبدیل گفتار به متن داریم. این یک فایل صوتی است.'
+          python3 verify.py /tmp/fa.wav
+      - id: publish
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ENABLE_STAGING == 'true'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          manifest="$GITHUB_SHA $(python3 -c 'from deploy.deploy import contract; print(contract())')"
+          for image in "$API_IMAGE" "$WORKER_IMAGE" "$GATEWAY_IMAGE"; do
+            docker push "$image" | tee /tmp/pushed
+            digest=$(awk '{for(i=1;i<NF;i++) if($i=="digest:")print $(i+1)}' /tmp/pushed)
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            manifest="$manifest $digest"
+          done
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+          echo "Approval fingerprint: $(printf %s "$manifest" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+          echo "$manifest" >> "$GITHUB_STEP_SUMMARY"
+  staging:
+    needs: images
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.images.outputs.manifest != ''
+    environment: staging
+    concurrency: navanegar-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Send manifest to restricted staging command
+        env:
+          KEY: ${{ secrets.DEPLOY_KEY }}
+          HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ vars.DEPLOY_HOST }}
+          MANIFEST: ${{ needs.images.outputs.manifest }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          [[ "$HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]+$ ]]
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -f "$dir/key" "$dir/known_hosts"' EXIT
+          printf '%s\n' "$KEY" > "$dir/key"
+          printf '%s\n' "$HOSTS" > "$dir/known_hosts"
+          printf '%s\n' "$MANIFEST" | ssh -T -i "$dir/key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" "navstage@$HOST" stage

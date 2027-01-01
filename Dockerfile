@@ -39,7 +39,7 @@ RUN pip install --no-cache-dir "psycopg[binary,pool]>=3.2.6,<3.4"
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN mkdir /data && chown 10001:10001 /data && chmod 700 /data
-COPY server/pg_config.py server/database.py server/postgres.sql server/backoffice.py server/storage.py server/projects.py server/media.py ./
+COPY server/runtime.py server/pg_config.py server/database.py server/postgres.sql server/backoffice.py server/storage.py server/projects.py server/media.py ./
 
 FROM base AS worker
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*

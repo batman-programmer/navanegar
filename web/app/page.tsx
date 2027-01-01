@@ -134,15 +134,15 @@ export default function Page(){
  <div className="formats"><bdi>MP3 · WAV · M4A · MP4 · MOV · FLAC</bdi></div>
  </div></div>
  <p className="privacy"><ShieldCheck size={17}/>صدا و متن حداکثر ۱۰ روز پس از تبدیل نگهداری می‌شوند.</p></>
- const pricing=<section className="wide center"><h2>تعرفه‌ها</h2><p>پرداخت آزمایشی است و هیچ مبلغی برداشت نمی‌شود.</p>
+ const pricing=<section className="wide center"><h2>تعرفه‌ها</h2>{profile&&<p>{profile.demo?"پرداخت آزمایشی است و هیچ مبلغی برداشت نمی‌شود.":"خرید آنلاین هنوز فعال نیست. می‌توانید از اعتبار فعلی‌تان استفاده کنید."}</p>}
  <div className="prices">{Object.entries(plans).map(([key,[label,min,price]])=><article key={key} className={"card "+(key==="pro"?"special":"")}>
  <h3>{label}</h3><p>{num(min)} دقیقه {price?"تبدیل":"فقط برای شروع"}</p><strong>{quotes?.[key]?.offer?<><del className="block text-sm opacity-60">{num(price)}</del><span>{num(quotes[key].amount)} تومان</span><small className="block">{quotes[key].title}</small></>:price?num(price)+" تومان":"بدون هزینه"}</strong>
- <button className={key==="pro"?"primary":"outline"} disabled={!!user&&!price} onClick={()=>{
+ <button className={key==="pro"?"primary":"outline"} disabled={price>0?!profile?.demo:!!user} onClick={()=>{
  if(!price)enter("dashboard")
  else if(page!=="pricing")go("pricing/"+key)
  else if(!user)enter("pricing/"+key)
  else Q(key)
- }}>{price?"انتخاب "+label:user?"طرح اولیه":"شروع رایگان"}</button></article>)}</div></section>
+ }}>{price?(profile?.demo?"انتخاب "+label:"به‌زودی"):user?"طرح اولیه":"شروع رایگان"}</button></article>)}</div></section>
  const selected=choice||id,plan=Object.hasOwn(plans,selected)?plans[selected]:undefined
  const home=<><div className="intro shell">
  <div className="pitch">
@@ -161,7 +161,7 @@ export default function Page(){
  {pricing}
  <section id="faq"><h2>سؤال‌های متداول</h2>{[
  ["۱۰ دقیقهٔ رایگان چطور حساب می‌شود؟","هر حساب جدید یک‌بار ۱۰ دقیقه اعتبار برای ۳۰ روز اول می‌گیرد. می‌توانید این زمان را برای چند فایل مصرف کنید."],
- ["اگر فایل از اعتبارم طولانی‌تر باشد چه می‌شود؟","می‌توانید فقط به اندازهٔ اعتبارتان تبدیل کنید. مثلاً از یک ساعت صدا، ۱۰ دقیقهٔ اول را رایگان بگیرید و بعد از شارژ از همان نقطه ادامه دهید."],
+ ["اگر فایل از اعتبارم طولانی‌تر باشد چه می‌شود؟","می‌توانید فقط به اندازهٔ اعتبارتان تبدیل کنید. مثلاً از یک ساعت صدا، ۱۰ دقیقهٔ اول را رایگان بگیرید و در صورت داشتن اعتبار، بعداً از همان نقطه ادامه دهید."],
  ["برای صداهای طولانی باید فایل را برش بزنم؟","خیر. فایل در بخش‌های حداکثر ۳۰ دقیقه‌ای پردازش می‌شود. سقف هر فایل ۲۰۰ ساعت و ۳۲ گیگابایت است و ارسال به فضای آزاد سرور بستگی دارد."],
  ["فایل و متن تا چه زمانی می‌مانند؟","اصل فایل بعد از تکمیل تبدیل حذف می‌شود. از اولین تبدیل موفق حداکثر ۱۰ روز برای دانلود متن و زیرنویس فرصت دارید. بعد از آن پروژه و صداهایش حذف می‌شوند. فایل‌های بدون تبدیل پس از ۷ روز بی‌فعالیتی پاک می‌شوند."]
  ].map(([q,a])=><details key={q}><summary>{q}<ChevronDown/></summary><p>{a}</p></details>)}</section></>
@@ -174,11 +174,11 @@ export default function Page(){
  <main>{error&&<div role="alert">{error}<button onClick={()=>profile?E(""):location.reload()}>{profile?"بستن":"تلاش مجدد"}</button></div>}
  {notice&&<p role="status">{notice}</p>}
  {!profile&&!error&&<p role="status">در حال دریافت اطلاعات…</p>}
- {user?.phone.startsWith("google-")||(!user&&!!profile&&authPages.includes(page))?<Auth key={user?.phone||page} mode={user?.phone.startsWith("google-")?"google":page} profile={profile} failed={id==="google-error"} google={volatile?undefined:google}
+ {user?.phone.startsWith("google-")||(!user&&!!profile&&authPages.includes(page))?<Auth key={user?.phone||page} mode={user?.phone.startsWith("google-")?"google":page==="legacy"&&!profile?.legacy?"login":page} profile={profile} failed={id==="google-error"} google={volatile?undefined:google}
  done={async()=>{const data=await refresh();if(!data.user)throw Error("نشست ذخیره نشد. کوکی‌های سایت را فعال کنید.");replaceRoute(file?"upload":next)}} leave={async()=>{await api("logout",{});await refresh();go("login")}}>
  {file&&<div className="pending"><AudioLines/><bdi>{file.name}</bdi><small>{volatile?"فضای مرورگر کافی نیست. در همین صفحه با شماره وارد شوید.":"فایل در همین مرورگر محفوظ است. بعد از ورود، ارسال را تأیید کنید."}</small><button type="button" onClick={()=>{void discard();T("dashboard");go("home")}}>حذف انتخاب</button></div>}
  </Auth>
- :page==="pricing"?<>{plan&&plan[2]>0?<div className="card checkout"><h2>پرداخت آزمایشی · {plan[0]}</h2>{quotes?.[selected]?.offer&&<p><del>{num(plan[2])} تومان</del> · تخفیف {quotes[selected].title} · {num(plan[2]-quotes[selected].amount)} تومان</p>}<p>{num(quotes?.[selected]?.amount??plan[2])} تومان برای {num(plan[1])} دقیقه در ۳۰ روز. اعتبار فعلی جایگزین می‌شود. پولی برداشت نمی‌شود.</p>
+ :page==="pricing"?<>{profile?.demo&&plan&&plan[2]>0?<div className="card checkout"><h2>پرداخت آزمایشی · {plan[0]}</h2>{quotes?.[selected]?.offer&&<p><del>{num(plan[2])} تومان</del> · تخفیف {quotes[selected].title} · {num(plan[2]-quotes[selected].amount)} تومان</p>}<p>{num(quotes?.[selected]?.amount??plan[2])} تومان برای {num(plan[1])} دقیقه در ۳۰ روز. اعتبار فعلی جایگزین می‌شود. پولی برداشت نمی‌شود.</p>
  <button className="primary" disabled={busy} onClick={()=>user?act(async()=>{
  const key=sessionStorage.getItem("pay"+selected)||crypto.randomUUID()
  sessionStorage.setItem("pay"+selected,key)
@@ -187,9 +187,9 @@ export default function Page(){
  }):enter("pricing/"+selected)}>{user?"تأیید پرداخت آزمایشی":"ورود برای پرداخت آزمایشی"}</button>
  <button onClick={()=>{Q("");go("pricing")}}>انصراف</button></div>:pricing}</>
  :page==="dashboard"?user&&<section><div className="row"><h1>داشبورد</h1><button disabled={busy} onClick={()=>act(async()=>{await api("logout",{});revision.current++;J(undefined);await discard();P({...profile!,user:null});go("home")})}>خروج<LogOut/></button></div>
- <div className="card row wrap"><div><h3>اشتراک {plans[user.plan][0]}</h3><p>{num(Math.floor(user.left_ms/600)/100)} دقیقه باقی‌مانده · تا {date(user.expires)}</p><a href="#pricing">تغییر اشتراک</a></div>
+ <div className="card row wrap"><div><h3>اشتراک {plans[user.plan][0]}</h3><p>{num(Math.floor(user.left_ms/600)/100)} دقیقه باقی‌مانده · تا {date(user.expires)}</p>{profile?.demo&&<a href="#pricing">تغییر اشتراک</a>}</div>
  <a className="primary" href="#upload"><Plus/>فایل جدید</a></div>
- {user.left_ms<=120000&&<p role="status">{user.left_ms?"حداکثر ۲ دقیقه اعتبار دارید.":"اعتبار تبدیل تمام شده است."} <a href="#pricing">افزایش اعتبار</a></p>}
+ {user.left_ms<=120000&&<p role="status">{user.left_ms?"حداکثر ۲ دقیقه اعتبار دارید.":"اعتبار تبدیل تمام شده است."} {profile?.demo&&<a href="#pricing">افزایش اعتبار</a>}</p>}
  {user.expires*1000-Date.now()<3*86400000&&user.left_ms>0&&<p role="status">اعتبار شما تا {date(user.expires)} معتبر است.</p>}
  <p>متن و صدا حداکثر ۱۰ روز پس از اولین تبدیل موفق حذف می‌شوند. خروجی را پیش از آن دانلود کنید.</p>
  <h2 className="mt-10">فایل‌های اخیر</h2><div className="card">{!jobs?"در حال دریافت…":!jobs.length&&!items.length?"هنوز فایلی ندارید. با «فایل جدید» شروع کنید.":<><Recent items={items}/>{jobs.map(j=><a className="row job" key={j.id} href={"#editor/"+j.id}><div><bdi>{j.name}</bdi><small>{date(j.created)} {j.duration?clock(j.duration):""}</small></div><time>{states[j.state]} {j.state==="running"?fa(j.progress)+"٪":""}</time></a>)}</>}</div></section>
@@ -199,6 +199,6 @@ export default function Page(){
  {busy?<><progress value={progress} max="100"/><p role="status">بارگذاری {fa(progress)}٪</p></>:<><button className="primary" onClick={()=>act(async()=>{U(0);const k=await upload(file,lang,U);await discard();go("project/"+k)})}>ارسال و بررسی هزینه<ArrowLeft/></button><button onClick={()=>void discard()}><X/>تغییر فایل</button></>}</div>}</section>
  :page==="project"?user&&<ProjectView key={id} id={id}/>
  :page==="editor"?user&&<Editor key={id} id={id}/>:home}
- </main><footer className="row shell"><Brand/><a href="/admin/">مدیریت</a><small>نسخهٔ آزمایشی · فایل حساس ارسال نکنید</small><a href="#pricing">تعرفه‌ها</a></footer>
+ </main><footer className="row shell"><Brand/>{profile?.demo&&<><a href="/admin/">مدیریت</a><small>نسخهٔ آزمایشی · فایل حساس ارسال نکنید</small></>}<a href="#pricing">تعرفه‌ها</a></footer>
  </div>
 }
