@@ -1,0 +1,52 @@
+x-db: &db
+  DB_BACKEND: postgres
+  PGHOST: ${PGHOST:?set PGHOST}
+  PGPORT: ${PGPORT:-5432}
+  PGDATABASE: ${PGDATABASE:?set PGDATABASE}
+  PGUSER: ${PGUSER:?set PGUSER}
+  PGSSLROOTCERT: /run/secrets/pg_ca
+  DB_PASSWORD_FILE: /run/secrets/pg_password
+
+services:
+  api:
+    environment: *db
+    secrets: [pg_ca, pg_password]
+  gateway:
+    build:
+      context: .
+      target: gateway
+    environment:
+      PGHOST: ${PGHOST:?set PGHOST}
+      PGPORT: ${PGPORT:-5432}
+    volumes:
+      - pg_socket:/run/navpg
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "test", "-S", "/run/navpg/database.sock"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+  worker:
+    depends_on:
+      gateway:
+        condition: service_healthy
+    command: ["python","pg_relay.py","worker","worker.py"]
+    init: true
+    environment:
+      <<: *db
+      PG_RELAY: "1"
+    secrets: [pg_ca, pg_password]
+    volumes:
+      - pg_socket:/run/navpg:ro
+
+volumes:
+  pg_socket:
+secrets:
+  pg_ca:
+    file: ${PG_CA_FILE:?set PG_CA_FILE}
+  pg_password:
+    file: ${PG_PASSWORD_FILE:?set PG_PASSWORD_FILE}

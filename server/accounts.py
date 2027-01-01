@@ -14,6 +14,7 @@ phone_pattern=r"09[0-9]{9}"
 email_pattern=r"[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}"
 
 def init():
+    if s.POSTGRES:return
     with s.db() as d:
         d.executescript("""
         CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY,purpose TEXT,owner TEXT,target TEXT,proof TEXT,expires INTEGER,tries INTEGER);
@@ -207,8 +208,8 @@ def finish(data:Finish,req:Request,res:Response):
                 d.execute("UPDATE users SET phone=? WHERE id=?",(phone,owner))
                 b.event(d,"user","تکمیل شماره گوگل",owner)
             else:
-                d.execute("INSERT INTO users VALUES(?,?,'free',600000,?)",(owner,phone,s.now()+s.MONTH))
+                d.execute("INSERT INTO users(id,phone,plan,left_ms,expires) VALUES(?,?,'free',600000,?)",(owner,phone,s.now()+s.MONTH))
                 d.execute("INSERT INTO credentials VALUES(?,?,?,?,?,NULL)",(owner,first,last,email or None,hashed))
                 session(d,owner,req,res)
-    except s.sqlite3.IntegrityError:raise Problem("این شماره یا ایمیل قبلاً ثبت شده است.")
+    except s.IntegrityError:raise Problem("این شماره یا ایمیل قبلاً ثبت شده است.")
     return {"ok":True}

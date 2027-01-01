@@ -1,5 +1,5 @@
-import sqlite3,time,os,json,secrets,hashlib
-from contextlib import contextmanager
+import time,os,json,secrets,hashlib
+from database import POSTGRES, IntegrityError, Errors, transaction
 from pathlib import Path
 from uuid import uuid4
 from media import Problem
@@ -13,21 +13,23 @@ now=lambda:int(time.time())
 uid=lambda:str(uuid4())
 digest=lambda token:hashlib.sha256(token.encode()).hexdigest()
 
-@contextmanager
-def db():
-    conn=sqlite3.connect(ROOT/"local.db",timeout=8)
-    conn.row_factory=sqlite3.Row
-    try:
-        with conn:
-            conn.execute("BEGIN IMMEDIATE")
-            yield conn
-    finally:
-        conn.close()
+def db(*,read=False):
+    return transaction(ROOT,read=read)
+
+def pg_schema(d):
+    if not d.execute("SELECT 1 FROM pg_namespace WHERE nspname='navanegar'").fetchone():
+        d.execute("CREATE SCHEMA navanegar")
+    if d.execute("SELECT current_schema()").fetchone()[0] != "navanegar":
+        raise RuntimeError("Missing privileges for navanegar schema")
+    d.executescript(Path(__file__).with_name("postgres.sql").read_text(encoding="utf8"))
 
 def init():
     ROOT.mkdir(exist_ok=True)
     with db() as d:
-        d.executescript("""
+        if POSTGRES:
+            pg_schema(d)
+        else:
+            d.executescript("""
         CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,phone TEXT UNIQUE,plan TEXT,left_ms INTEGER,expires INTEGER);
         CREATE TABLE IF NOT EXISTS credentials(owner TEXT PRIMARY KEY,first TEXT,last TEXT,email TEXT UNIQUE,password TEXT,subject TEXT UNIQUE);
         CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,owner TEXT,expires INTEGER);
@@ -38,10 +40,15 @@ def init():
         CREATE INDEX IF NOT EXISTS history ON jobs(owner,created);
         """)
 
-        import backoffice
+        import backoffice, projects
         backoffice.init(d)
-        import projects
         projects.init(d)
+        if POSTGRES and (ROOT/"local.db").exists():
+            if not d.execute("SELECT 1 FROM migrations WHERE name='sqlite-v1'").fetchone():
+                raise RuntimeError("SQLite volume detected. Stop services and run migrate.py first.")
+
+    if POSTGRES:
+        (ROOT/"postgres.active").touch(exist_ok=True)
 
 def login(phone,legacy=False):
     import backoffice as b
@@ -53,7 +60,7 @@ def login(phone,legacy=False):
             if mapped:phone=mapped[0]
         elif d.execute("SELECT 1 FROM users JOIN credentials ON owner=id WHERE phone=?",(phone,)).fetchone():
             raise Problem("با رمز عبور یا گوگل وارد شوید.")
-        d.execute("INSERT OR IGNORE INTO users VALUES(?,?,'free',?,?)",(uid(),phone,600000,now()+MONTH))
+        d.execute("INSERT INTO users(id,phone,plan,left_ms,expires) VALUES(?,?,'free',?,?) ON CONFLICT DO NOTHING",(uid(),phone,600000,now()+MONTH))
         owner=d.execute("SELECT id FROM users WHERE phone=?",(phone,)).fetchone()[0]
         b.check(d,owner)
         b.event(d,"user","ورود کاربر",owner)
@@ -81,13 +88,13 @@ def reserve(owner,name,lang):
         try:
             d.execute("INSERT INTO jobs(id,owner,name,lang,created,state) VALUES(?,?,?,?,?,'upload')",
                       (key,owner,name,lang,now()))
-        except sqlite3.IntegrityError:
+        except IntegrityError:
             raise Problem("یک فایل در حال پردازش است. وضعیت را در داشبورد ببینید.")
     return key
 
 def owned(owner,key):
-    with db() as d:
-        row=d.execute("SELECT * FROM jobs WHERE owner=? AND id=? AND NOT EXISTS                 (SELECT 1 FROM parts a JOIN projects p ON p.id=a.project WHERE a.job=jobs.id AND p.purge_at<=unixepoch())",(owner,key)).fetchone()
+    with db(read=True) as d:
+        row=d.execute("SELECT * FROM jobs WHERE owner=? AND id=? AND NOT EXISTS                 (SELECT 1 FROM parts a JOIN projects p ON p.id=a.project WHERE a.job=jobs.id AND p.purge_at<=?)",(owner,key,now())).fetchone()
         return dict(row) if row else None
 
 def claim():
