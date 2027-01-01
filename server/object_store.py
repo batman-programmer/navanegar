@@ -55,7 +55,7 @@ class Store:
                     expected is not None and info.st_size != expected):
                 raise OSError("Invalid local media")
             self.client.upload_fileobj(f, self.bucket, target,
-                ExtraArgs={"ContentType": "audio/mpeg" if path.suffix else "application/octet-stream"},
+                ExtraArgs={"ACL": "private", "ContentType": "audio/mpeg" if path.suffix else "application/octet-stream"},
                 Config=self.transfer, Callback=progress)
         result = self.client.head_object(Bucket=self.bucket, Key=target)
         if result["ContentLength"] != info.st_size:

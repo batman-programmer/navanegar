@@ -49,7 +49,7 @@ USER 10001:10001
 CMD ["python","worker.py"]
 
 FROM base AS api
-RUN pip install --no-cache-dir "boto3>=1.36,<2" "fastapi>=0.120,<1" "uvicorn>=0.35,<1" "httpx>=0.28,<0.29"
+RUN pip install --no-cache-dir "requests>=2.32,<3" "boto3>=1.36,<2" "fastapi>=0.120,<1" "uvicorn>=0.35,<1" "httpx>=0.28,<0.29"
 COPY server/check_s3.py server/object_store.py server/accounts.py server/google_login.py server/admin.py server/api.py ./
 COPY --from=ui /ui/out /static
 USER 10001:10001

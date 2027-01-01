@@ -9,20 +9,16 @@ import object_store
 
 
 def anonymous_status(store, name):
-    from botocore import UNSIGNED
-    from botocore.config import Config
-    import boto3
-    client = boto3.client("s3", region_name=store.client.meta.region_name,
-        endpoint_url=store.client.meta.endpoint_url,
-        config=Config(signature_version=UNSIGNED, s3={"addressing_style": "virtual"},
-                      connect_timeout=5, read_timeout=10))
-    try:
-        response = client.get_object(Bucket=store.bucket, Key=object_store.key(name),
-                                     Range="bytes=0-0")
-    except client.exceptions.ClientError as exc:
-        return exc.response["ResponseMetadata"]["HTTPStatusCode"]
-    response["Body"].close()
-    return response["ResponseMetadata"]["HTTPStatusCode"]
+    # Probe the exact public URL without SDK signing, cookies, netrc or redirects.
+    from urllib.parse import urlsplit
+    import requests
+    host = urlsplit(store.client.meta.endpoint_url).hostname
+    url = f"https://{store.bucket}.{host}/{object_store.key(name)}"
+    with requests.Session() as session:
+        session.trust_env = False
+        with session.get(url, stream=True,
+                         allow_redirects=False, timeout=(5, 10)) as response:
+            return response.status_code
 
 
 def check(store, anonymous=anonymous_status):

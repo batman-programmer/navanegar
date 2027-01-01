@@ -30,6 +30,7 @@ class StorageTests(unittest.TestCase):
         path.write_bytes(b"test")
         self.client.head_object.return_value = {"ContentLength": 4}
         self.store.put(path, 4)
+        self.assertEqual(self.client.upload_fileobj.call_args.kwargs["ExtraArgs"]["ACL"], "private")
         self.assertEqual(self.client.upload_fileobj.call_args.args[1:],
                          ("test-bucket", media.key(self.name)))
         self.client.head_object.return_value = {"ContentLength": 2}
