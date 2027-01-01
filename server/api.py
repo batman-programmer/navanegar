@@ -19,7 +19,13 @@ from runtime import production_host, proxy_client
 public_host=production_host(os.environ)
 demo=public_host is None
 import accounts
+import object_store
+store=object_store.configured(os.environ)
 s.init()
+with s.db(read=True) as d:
+    if d.execute("SELECT 1 FROM media_objects WHERE bucket IS DISTINCT FROM %s LIMIT 1",
+                 (store.bucket if store else None,)).fetchone():
+        raise RuntimeError("Restore the configured S3 bucket before starting the API")
 with s.db() as d:
     for row in d.execute("SELECT id FROM jobs WHERE state='upload'"):
         (s.ROOT/row[0]).unlink(missing_ok=True)
@@ -36,11 +42,13 @@ async def lifespan(app):
                 await asyncio.to_thread(p.cleanup)
                 await asyncio.to_thread(accounts.cleanup)
             except (OSError,*s.Errors):print("Media cleanup failed, retry scheduled")
-    task=asyncio.create_task(sweep())
+    tasks=[asyncio.create_task(sweep())]
+    if store:
+        tasks.append(asyncio.create_task(object_store.maintain(store,s)))
     try:yield
     finally:
-        task.cancel()
-        await asyncio.gather(task,return_exceptions=True)
+        for task in tasks:task.cancel()
+        await asyncio.gather(*tasks,return_exceptions=True)
 
 app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url="/api/openapi.json" if demo else None)
 app.include_router(admin.router)
@@ -262,9 +270,23 @@ def save(data:Edit,j=Depends(job)):
     return {"version":data.version+1}
 
 @app.get("/api/jobs/{key}/audio")
-def audio(j=Depends(job)):
+def audio(req:Request,j=Depends(job)):
     if j["state"]!="ready": raise HTTPException(404)
     mp3=s.ROOT/(j["id"]+".mp3")
+    if store:
+        try:
+            stream=mp3.open("rb")
+        except FileNotFoundError:
+            stream=None
+        if stream is not None:
+            return object_store.local_play(stream,req.headers.get("range"))
+        with s.db(read=True) as d:
+            remote=d.execute("SELECT uploaded FROM media_objects WHERE name=%s AND bucket=%s",
+                             (mp3.name,store.bucket)).fetchone()
+        if remote and remote[0]:
+            return object_store.play(store,mp3.name,req.headers.get("range"))
+        if remote or not mp3.with_suffix(".wav").exists():
+            raise HTTPException(503)
     if mp3.exists():return FileResponse(mp3,media_type="audio/mpeg")
     return FileResponse(s.ROOT/(j["id"]+".wav"),media_type="audio/wav")
 
