@@ -61,3 +61,50 @@ class Deployment(unittest.TestCase):
             self.assertEqual(json.loads((d.STATE/"production.json").read_text())["current"],self.new)
             d.main(["rollback","staging"])
             self.assertEqual(json.loads(self.state.read_text())["current"],self.old)
+
+    def fixture_metadata(self,line):
+        sha=line.split()[0]
+        tag="navanegar-stage-"+sha
+        return json.dumps(dict(tag_name=tag,target_commitish=sha,draft=False,prerelease=True,
+            assets=[dict(name="manifest.txt",state="uploaded",
+                browser_download_url="https://github.com/"+d.REPO+"/releases/download/"+tag+"/manifest.txt",
+                digest="sha256:"+d.fingerprint(line+"\n"))])).encode()
+
+    def test_poll_current_only(self):
+        with patch.object(d,"main_sha",return_value=self.new.split()[0]),patch.object(d,"fetch",side_effect=[
+            self.fixture_metadata(self.new),(self.new+"\n").encode()]):
+            self.assertEqual(d.poll_manifest(),self.new)
+
+    def test_poll_missing_release(self):
+        with patch.object(d,"main_sha",return_value=self.new.split()[0]),patch.object(d,"fetch",return_value=None):
+            self.assertIsNone(d.poll_manifest())
+
+    def test_poll_reject_wrong_checksum(self):
+        with patch.object(d,"main_sha",return_value=self.new.split()[0]),patch.object(d,"fetch",side_effect=[
+            self.fixture_metadata(self.new),(self.old+"\n").encode()]):
+            with self.assertRaisesRegex(ValueError,"checksum"):
+                d.poll_manifest()
+
+    def test_poll_reject_changed_main(self):
+        with patch.object(d,"main_sha",side_effect=[self.new.split()[0],self.old.split()[0]]),patch.object(d,"fetch",side_effect=[
+            self.fixture_metadata(self.new),(self.new+"\n").encode()]):
+            self.assertIsNone(d.poll_manifest())
+
+    def test_poll_no_reinstall(self):
+        d.release("staging",self.new)
+        self.command.reset_mock()
+        with patch.object(d,"poll_manifest",return_value=self.new):
+            d.poll()
+        self.command.assert_not_called()
+
+    def test_poll_only_staging(self):
+        with patch.object(d,"poll_manifest",return_value=self.new),patch.object(d,"release") as release:
+            d.poll()
+            release.assert_called_once_with("staging",self.new)
+
+    def test_redirect_rejects_untrusted(self):
+        req=d.request.Request("https://github.com/example")
+        handler=d.GitHubRedirect()
+        for url in ("http://github.com/test","https://github.com.evil.example/test","https://localhost/test"):
+            with self.assertRaises(ValueError):
+                handler.redirect_request(req,None,302,"Found",{},url)

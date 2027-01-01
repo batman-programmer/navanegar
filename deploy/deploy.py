@@ -1,4 +1,4 @@
-"""Root-owned release controller. The SSH entry point accepts only a manifest."""
+"""Root-owned release controller. Poll trusted GitHub release metadata or accept an explicit manifest."""
 import hashlib
 import http.client
 import json
@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from urllib import request, error, parse
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = Path("/var/lib/navanegar-release")
@@ -33,6 +34,81 @@ def validate(line):
 
 def fingerprint(line):
     return hashlib.sha256(line.encode("ascii")).hexdigest()
+
+REPO = "batman-programmer/navanegar"
+GITHUB_API = "https://api.github.com/repos/" + REPO
+
+
+class GitHubRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        url = parse.urlsplit(newurl)
+        host = url.hostname or ""
+        if url.scheme != "https" or not (host in ("api.github.com", "github.com")
+                or host.endswith(".githubusercontent.com")):
+            raise ValueError("Unexpected GitHub redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch(url, limit, *, missing=False):
+    opener = request.build_opener(GitHubRedirect())
+    req = request.Request(url, headers={"User-Agent":"navanegar-release/1", "Cache-Control":"no-cache"})
+    try:
+        with opener.open(req, timeout=20) as res:
+            data = res.read(limit+1)
+    except error.HTTPError as exc:
+        if missing and exc.code == 404:
+            return None
+        raise
+    if len(data)>limit:
+        raise ValueError("Unexpected GitHub response size")
+    return data
+
+
+def main_sha():
+    sha=json.loads(fetch(GITHUB_API+"/git/ref/heads/main", 20_000))["object"]["sha"]
+    if not re.fullmatch(r"[a-f0-9]{40}",sha):
+        raise ValueError("Invalid main SHA")
+    return sha
+
+
+def poll_manifest():
+    sha=main_sha()
+    tag="navanegar-stage-"+sha
+    body=fetch(GITHUB_API+"/releases/tags/"+tag, 100_000, missing=True)
+    if body is None:
+        return None
+    meta=json.loads(body)
+    if meta["tag_name"]!=tag or meta["target_commitish"]!=sha or meta["draft"] or not meta["prerelease"]:
+        raise ValueError("Unexpected release metadata")
+    matches=[a for a in meta["assets"] if a["name"]=="manifest.txt" and a["state"]=="uploaded"]
+    if len(matches)!=1:
+        raise ValueError("Missing or ambiguous manifest")
+    url="https://github.com/"+REPO+"/releases/download/"+tag+"/manifest.txt"
+    asset=matches[0]
+    if asset["browser_download_url"]!=url:
+        raise ValueError("Unexpected manifest URL")
+    raw=fetch(url, 400)
+    if asset.get("digest") and asset["digest"]!="sha256:"+hashlib.sha256(raw).hexdigest():
+        raise ValueError("Manifest checksum mismatch")
+    line=validate(raw.decode("ascii").removesuffix("\n"))
+    if line.split()[0]!=sha:
+        raise ValueError("Manifest SHA mismatch")
+    if main_sha()!=sha:
+        return None
+    return line
+
+
+def poll():
+    line=poll_manifest()
+    if line is None:
+        print("No tested release for current main yet",flush=True)
+        return
+    state=STATE/"staging.json"
+    if state.exists() and json.loads(state.read_text())["current"]==line:
+        print("Staging already on current tested release",flush=True)
+        return
+    release("staging",line)
+
 
 def compose(target,line,*args):
     prod=target=="production"
@@ -110,7 +186,9 @@ def main(args):
     STATE.mkdir(mode=0o700,exist_ok=True)
     with (STATE/"lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        if args==["stage"]:
+        if args==["poll"]:
+            poll()
+        elif args==["stage"]:
             signal.alarm(15)
             raw=sys.stdin.buffer.readline(400)
             signal.alarm(0)
@@ -125,7 +203,7 @@ def main(args):
             if not previous: raise ValueError("No previous release")
             release(args[1],previous,pull=False)
         else:
-            raise SystemExit("stage | promote FINGERPRINT | rollback staging|production")
+            raise SystemExit("poll | stage | promote FINGERPRINT | rollback staging|production")
 
 if __name__=="__main__":
     main(sys.argv[1:])

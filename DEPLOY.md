@@ -9,7 +9,7 @@
 
 ## ۱. بررسی در گیت‌هاب
 
-شاخهٔ release/pipeline را پوش و برای main درخواست ادغام بسازید. اجرای integration و images باید سبز شود. آزمون دوم با گفتار فارسی تولیدشده، تبدیل واقعی، جداسازی حساب‌ها، پخش، ویرایش، اعتبار و TXT و SRT را بررسی می‌کند. ابتدا روی main محافظت شاخه، بازبینی تغییرات گردش کار و الزام موفقیت هر دو آزمون را تنظیم کنید. ارسال نسخه در حالت پیش‌فرض خاموش است.
+شاخهٔ release/pull-deploy را پوش و برای main درخواست ادغام بسازید. اجرای integration و images باید سبز شود. آزمون دوم با گفتار فارسی تولیدشده، تبدیل واقعی، جداسازی حساب‌ها، پخش، ویرایش، اعتبار و TXT و SRT را بررسی می‌کند. ابتدا روی main محافظت شاخه، بازبینی تغییرات گردش کار و الزام موفقیت هر دو آزمون را تنظیم کنید. ارسال نسخه در حالت پیش‌فرض خاموش است.
 
 ## ۲. آماده‌سازی یک‌باره روی سرور
 
@@ -39,31 +39,48 @@ docker pull postgres:17-bookworm
 
 فایل staging.env خالی بماند. هیچ کلید پیامک یا دادهٔ واقعی وارد محیط آزمایشی نکنید. برای بسته‌های خصوصی روی سرور با حساب دارای مجوز خواندن بسته‌ها و توکن read:packages دستور `docker login ghcr.io -u USERNAME` را اجرا کنید. رمز را در اعلان ورود وارد کنید. اگر سرور به رجیستری دسترسی ندارد ابتدا دسترسی را حل کنید. نصب خودکار به دانلود مستقیم از GHCR نیاز دارد.
 
-## ۳. اتصال محدود گیت‌هاب به محیط آزمایشی
+## ۳. دریافت خودکار نسخه با HTTPS
 
-یک کاربر مجزا به نام navstage بدون دسترسی Docker و بدون دسترسی عمومی sudo بسازید. یک جفت کلید Ed25519 مستقل برای این کار بسازید. از کلید شخصی یا کلید root استفاده نکنید. در فایل authorized_keys این کاربر تنها یک خط با کلید عمومی جدید قرار دهید.
+گیت‌هاب پس از موفقیت integration و images، فایل manifest.txt را در یک پیش‌انتشار مخصوص شناسهٔ دقیق commit قرار می‌دهد. سرور هر پنج دقیقه از API گیت‌هاب وضعیت main را بررسی می‌کند. فقط manifest دارای همان شناسه و هش معتبر فایل‌های نصب‌شده قابل اجراست. در مخزن عمومی این درخواست‌ها به توکن گیت‌هاب نیاز ندارند. برای تصاویر خصوصی GHCR سرور همچنان به مجوز خواندن بسته‌ها نیاز دارد. هیچ فایل یا کلید کاربر در انتشار قرار نمی‌گیرد.
 
-```text
-restrict,command="sudo -n /usr/bin/python3 -I /opt/navanegar-release/deploy/deploy.py stage" ssh-ed25519 REPLACE_WITH_PUBLIC_KEY
-```
+در Settings → Environments محیط staging را بسازید و دسترسی شاخه را فقط به main محدود کنید. در Settings → Secrets and variables → Actions متغیر مخزن ENABLE_STAGING را روی true بگذارید. گردش کار PostgreSQL integration را روی main اجرا کنید. مرحله staging فقط انتشار manifest را تأیید می‌کند؛ سلامت اجرای روی سرور جداگانه بررسی می‌شود.
 
-با `visudo -f /etc/sudoers.d/navanegar-stage` فقط این مجوز را بدهید.
+اگر مسیر SSH قبلی را آماده کرده‌اید، دیگر نیازی به DEPLOY_KEY، DEPLOY_KNOWN_HOSTS یا DEPLOY_HOST ندارید. مجوز sudo مخصوص navstage را غیرفعال کنید و کلید اختصاصی قدیمی را از secrets حذف کنید. هیچ مجوز یا کلید دیگری را تغییر ندهید.
 
-```text
-navstage ALL=(root) NOPASSWD: /usr/bin/python3 -I /opt/navanegar-release/deploy/deploy.py stage
-```
-
-مالک اسکریپت و پوشه‌های انتشار باید root باشد. با `visudo -c` بررسی کنید. در Settings → Environments محیط staging بسازید و دسترسی را به main محدود کنید. مقادیر زیر را وارد کنید.
-
-- متغیر DEPLOY_HOST برابر آی‌پی یا نام سرور بدون پورت روی SSH استاندارد ۲۲
-- راز DEPLOY_KEY برابر متن کلید خصوصی اختصاصی همراه خطوط آغاز و پایان
-- راز DEPLOY_KNOWN_HOSTS برابر خروجی دستور زیر در کنسول معتبر سرور، با همان نام یا آی‌پی DEPLOY_HOST
+پس از ادغام و موفقیت آزمون‌ها، روی سرور از نسخهٔ بررسی‌شدهٔ main، فایل‌های release را طبق بخش ۲ نصب کنید. اگر قبلاً پوشهٔ worktree جداگانه ساخته‌اید، با دستورهای زیر نسخهٔ جدید را از main دریافت کنید (پوشهٔ اصلی سایت دست‌نخورده می‌ماند).
 
 ```bash
-awk '{print "37.152.189.101",$1,$2}' /etc/ssh/ssh_host_ed25519_key.pub
+git -C /opt/navanegar fetch origin
+git -C /opt/navanegar-reviewed checkout --detach origin/main
+cd /opt/navanegar-reviewed
+git log -1 --oneline
 ```
 
-اگر SSH به شبکهٔ خاص محدود است آن را برای همه باز نکنید. اجراکننده باید مسیر مجاز به سرور داشته باشد. در Settings → Secrets and variables → Actions متغیر مخزن ENABLE_STAGING را روی true بگذارید و گردش کار PostgreSQL integration را روی main اجرا کنید. از این به بعد هر تغییر موفق main نسخه را می‌فرستد. برای خاموش کردن ارسال مقدار را false کنید.
+پس از تطبیق شناسهٔ commit با گیت‌هاب:
+
+```bash
+install -m 600 compose{,.base,.postgres,.images}.yaml /opt/navanegar-release/
+install -m 644 server/dev_init.sql /opt/navanegar-release/server/
+install -m 600 deploy/deploy.py /opt/navanegar-release/deploy/
+install -m 644 deploy/navanegar-staging.service deploy/navanegar-staging.timer /etc/systemd/system/
+if [ -f /etc/sudoers.d/navanegar-stage ]; then
+  mv -n /etc/sudoers.d/navanegar-stage /root/navanegar-stage.sudoers.disabled
+fi
+visudo -c
+systemctl daemon-reload
+systemctl start navanegar-staging.service
+journalctl -u navanegar-staging.service -n 40 --no-pager
+curl -fsS http://127.0.0.1:18080/api/ready
+```
+
+اگر آزمون سلامت موفق بود، زمان‌بندی را فعال کنید.
+
+```bash
+systemctl enable --now navanegar-staging.timer
+systemctl list-timers navanegar-staging.timer
+```
+
+اگر هنوز پیش‌انتشار مربوط به main وجود ندارد، سرویس منتظر می‌ماند. مرحله انتشار را در گیت‌هاب بررسی و دوباره سرویس را اجرا کنید. اگر دسترسی به API یا GHCR مشکل دارد، انتشار متوقف می‌شود. در صورت تغییر فایل‌های قراردادی انتشار، ابتدا فایل‌های جدید را دستی بازبینی و نصب کنید. برای توقف دریافت خودکار از دستور `systemctl disable --now navanegar-staging.timer` استفاده کنید. پیش از بازگشت دستی محیط staging، زمان‌بندی را متوقف کنید تا نسخهٔ جدید دوباره نصب نشود.
 
 در ویندوز اجرا کنید و تا پایان بررسی پنجره را باز نگه دارید.
 
@@ -83,7 +100,7 @@ ssh -N -L 18080:127.0.0.1:18080 root@37.152.189.101
 
 ## ۵. تأیید دستی و بازگشت
 
-رشتهٔ ۶۴ کاراکتری Approval fingerprint را از خلاصهٔ کار images همان اجرای موفق بگیرید. روی سرور به جای FINGERPRINT بگذارید.
+رشتهٔ ۶۴ کاراکتری Approval fingerprint را از خلاصهٔ کار staging همان اجرای موفق بگیرید. روی سرور به جای FINGERPRINT بگذارید.
 
 ```bash
 python3 -I /opt/navanegar-release/deploy/deploy.py promote FINGERPRINT
