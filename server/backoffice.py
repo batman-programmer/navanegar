@@ -1,10 +1,11 @@
-"""SQLite operations shared by checkout, reporting and the operator console."""
+"""Database operations shared by checkout, reporting and the operator console."""
 import secrets,hashlib,hmac,shutil
 import storage as s
 from media import Problem
 
 def init(d):
-    d.executescript("""
+    if not s.POSTGRES:
+        d.executescript("""
     CREATE TABLE IF NOT EXISTS tariffs(plan TEXT PRIMARY KEY, minutes INTEGER, price INTEGER);
     CREATE TABLE IF NOT EXISTS locked(owner TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS offers(id TEXT PRIMARY KEY,title TEXT,kind TEXT,value INTEGER,
@@ -17,7 +18,7 @@ def init(d):
     CREATE TABLE IF NOT EXISTS console(token TEXT PRIMARY KEY,role TEXT,expires INTEGER);
     CREATE INDEX IF NOT EXISTS payments_owner ON payments(owner,created);
     """)
-    d.executemany("INSERT OR IGNORE INTO tariffs VALUES(?,?,?)",
+    d.executemany("INSERT INTO tariffs VALUES(?,?,?) ON CONFLICT DO NOTHING",
                   [(k,v[1],v[2]) for k,v in s.PLANS.items()])
 
 def event(d,actor,action,owner=None,info=""):
@@ -61,7 +62,7 @@ def purchase(owner,plan,key,expected=None):
         q=quote(d,owner,plan)
         if expected is not None and expected!=(q["amount"],q["minutes"],q["offer"]):
             raise Problem("تعرفه یا تخفیف تغییر کرده است. صفحه را تازه و مبلغ را دوباره بررسی کنید.")
-        d.execute("INSERT INTO payments VALUES(?,?,?,?,?)",(key,owner,plan,q["amount"],s.now()))
+        d.execute("INSERT INTO payments(id,owner,plan,amount,created) VALUES(?,?,?,?,?)",(key,owner,plan,q["amount"],s.now()))
         d.execute("INSERT INTO sales VALUES(?,?,?)",(key,q["original"],q["offer"]))
         d.execute("UPDATE users SET plan=?,left_ms=?,expires=? WHERE id=?",
                   (plan,q["minutes"]*60000,s.now()+s.MONTH,owner))
@@ -78,7 +79,7 @@ def create(d,role,offer):
         if not d.execute("SELECT 1 FROM users WHERE id=?",(str(owner),)).fetchone():
             raise Problem("کاربر انتخاب‌شده وجود ندارد.")
     key=s.uid()
-    d.execute("INSERT INTO offers VALUES(?,?,?,?,?,?,?,?,?,1,?)",
+    d.execute("INSERT INTO offers(id,title,kind,value,plan,starts,ends,cap,per_user,enabled,personal) VALUES(?,?,?,?,?,?,?,?,?,1,?)",
               (key,offer.title.strip(),offer.kind,offer.value,offer.plan,offer.starts,offer.ends,
                offer.cap,offer.per_user,int(offer.personal)))
     d.executemany("INSERT INTO recipients VALUES(?,?)",[(key,str(i)) for i in ids])
@@ -89,7 +90,7 @@ def manage(d,role,owner,action,value):
     u=d.execute("SELECT * FROM users WHERE id=?",(owner,)).fetchone()
     if not u:raise Problem("کاربر پیدا نشد.")
     if action=="block":
-        d.execute("INSERT OR IGNORE INTO locked VALUES(?)",(owner,))
+        d.execute("INSERT INTO locked VALUES(?) ON CONFLICT DO NOTHING",(owner,))
     if action in ("block","logout"):
         d.execute("DELETE FROM sessions WHERE owner=?",(owner,))
     if action=="unblock":
@@ -122,7 +123,7 @@ def issue(role="owner"):
     # This function is called by the local console only, never by an HTTP endpoint.
     code=secrets.token_hex(8)
     with s.db() as d:
-        d.execute("INSERT OR IGNORE INTO staff(role) VALUES(?)",(role,))
+        d.execute("INSERT INTO staff(role) VALUES(?) ON CONFLICT DO NOTHING",(role,))
         d.execute("UPDATE staff SET challenge=?,deadline=?,tries=0 WHERE role=?",
                   (s.digest(code),s.now()+120,role))
         event(d,role,"صدور کد از ترمینال")
@@ -165,6 +166,7 @@ def report(d,days):
     stats["free_gb"]=round(shutil.disk_usage(s.ROOT).free/2**30,1)
     return dict(stats=stats,days=amounts,plans=plans(d),today=today,start=start,now=t)
 
+phones = "string_agg(u.phone, ',')" if s.POSTGRES else "group_concat(u.phone)"
 QUERIES={
 "users":"""SELECT u.id,u.phone,CASE WHEN u.expires<=:now THEN 'free' ELSE u.plan END plan,
  CASE WHEN u.expires<=:now THEN 0 ELSE u.left_ms END left_ms,u.expires,l.owner IS NOT NULL blocked,
@@ -183,7 +185,7 @@ QUERIES={
 "logs":"""SELECT e.seq,e.ts,e.actor,e.action,u.phone,e.info FROM events e LEFT JOIN users u ON u.id=e.owner
  WHERE e.ts>=:start AND (phone LIKE :q OR e.action LIKE :q OR e.info LIKE :q)
  AND (:status='' OR actor=:status) ORDER BY seq DESC""",
-"offers":"""SELECT o.*,(SELECT group_concat(u.phone) FROM recipients r JOIN users u ON u.id=r.owner WHERE r.offer=o.id) phones,
+"offers":f"""SELECT o.*,(SELECT {phones} FROM recipients r JOIN users u ON u.id=r.owner WHERE r.offer=o.id) phones,
  (SELECT count(*) FROM sales WHERE offer=o.id) used,
  (SELECT COALESCE(sum(x.original-p.amount),0) FROM sales x JOIN payments p ON x.payment=p.id WHERE x.offer=o.id) saved
  FROM offers o WHERE title LIKE :q OR EXISTS(SELECT 1 FROM recipients r JOIN users u ON r.owner=u.id WHERE r.offer=o.id AND u.phone LIKE :q)

@@ -12,22 +12,24 @@ TTL=7*86400
 KEEP=10*86400
 
 def init(d):
-    d.executescript("""
-    CREATE TABLE IF NOT EXISTS oauth(state TEXT PRIMARY KEY,browser TEXT,verifier TEXT,expires INTEGER);
-    CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,owner TEXT,name TEXT,lang TEXT,
-      size INTEGER,received INTEGER DEFAULT 0,updated INTEGER,state TEXT,error TEXT,
-      total INTEGER DEFAULT 0,cursor INTEGER DEFAULT 0,target INTEGER DEFAULT 0);
-    CREATE INDEX IF NOT EXISTS projects_by_owner ON projects(owner,updated);
-    CREATE TABLE IF NOT EXISTS parts(job TEXT PRIMARY KEY,project TEXT,offset INTEGER,length INTEGER);
-    CREATE INDEX IF NOT EXISTS parts_by_project ON parts(project,offset);
-    UPDATE tariffs SET minutes=10 WHERE plan='free';
-    """)
+    if not s.POSTGRES:
+        import sqlite3
+        d.executescript("""
+        CREATE TABLE IF NOT EXISTS oauth(state TEXT PRIMARY KEY,browser TEXT,verifier TEXT,expires INTEGER);
+        CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,owner TEXT,name TEXT,lang TEXT,
+          size INTEGER,received INTEGER DEFAULT 0,updated INTEGER,state TEXT,error TEXT,
+          total INTEGER DEFAULT 0,cursor INTEGER DEFAULT 0,target INTEGER DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS projects_by_owner ON projects(owner,updated);
+        CREATE TABLE IF NOT EXISTS parts(job TEXT PRIMARY KEY,project TEXT,offset INTEGER,length INTEGER);
+        CREATE INDEX IF NOT EXISTS parts_by_project ON parts(project,offset);
+        UPDATE tariffs SET minutes=10 WHERE plan='free';
+        """)
 
-    if 'purge_at' not in [r[1] for r in d.execute("PRAGMA table_info(projects)")]:
-        try:
-            d.execute("ALTER TABLE projects ADD COLUMN purge_at INTEGER")
-        except s.sqlite3.OperationalError as e:
-            if "duplicate column" not in str(e):raise
+        if 'purge_at' not in [r[1] for r in d.execute("PRAGMA table_info(projects)")]:
+            try:
+                d.execute("ALTER TABLE projects ADD COLUMN purge_at INTEGER")
+            except sqlite3.OperationalError as e:
+                if "duplicate column" not in str(e):raise
     d.execute("""UPDATE projects SET purge_at=coalesce((SELECT min(j.created) FROM jobs j JOIN parts a
         ON a.job=j.id WHERE a.project=projects.id AND j.state='ready'),updated)+?
         WHERE cursor>0 AND purge_at IS NULL""",(KEEP,))
@@ -89,7 +91,7 @@ def enqueue(d,p):
     try:
         d.execute("INSERT INTO jobs(id,owner,name,lang,created,state) VALUES(?,?,?,?,?,'queued')",
                   (key,p['owner'],name,p['lang'],s.now()))
-    except s.sqlite3.IntegrityError:
+    except s.IntegrityError:
         raise Problem("یک تبدیل فعال دارید. بعد از پایان آن دوباره تلاش کنید.")
     d.execute("INSERT INTO parts VALUES(?,?,?,?)",(key,p['id'],p['cursor'],length))
 
@@ -108,7 +110,7 @@ def start(owner,key,cursor,left,full,cost):
         enqueue(d,p)
         if cost:
             payment=s.uid()
-            d.execute("INSERT INTO payments VALUES(?,?,'extra',?,?)",(payment,owner,cost,s.now()))
+            d.execute("INSERT INTO payments(id,owner,plan,amount,created) VALUES(?,?,'extra',?,?)",(payment,owner,cost,s.now()))
             d.execute("UPDATE users SET left_ms=left_ms+? WHERE id=?",(q['short'],owner))
             b.event(d,'user','شارژ تکمیلی آزمایشی',owner,payment)
         d.execute("UPDATE projects SET state='active',target=?,updated=?,error=NULL WHERE id=?",
@@ -168,7 +170,9 @@ def measure(key):
         '-ac','1','-t',str(MAX_TIME//1000+1),'-progress','pipe:1','-f','null','-']
     try:
         out=subprocess.check_output(cmd,stderr=subprocess.DEVNULL,timeout=3600)
-        ms=round(int(out.rsplit(b'out_time_us=',1)[1].splitlines()[0])/1000)
+        # Older ffmpeg labels the microsecond field out_time_ms.
+        field=b'out_time_us=' if b'out_time_us=' in out else b'out_time_ms='
+        ms=round(int(out.rsplit(field,1)[1].splitlines()[0])/1000)
         if MAX_TIME<ms<=MAX_TIME+2:ms=MAX_TIME
         if not 250<=ms<=MAX_TIME:raise ValueError()
         state,error='quote',None

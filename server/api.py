@@ -35,7 +35,7 @@ async def lifespan(app):
             try:
                 await asyncio.to_thread(p.cleanup)
                 await asyncio.to_thread(accounts.cleanup)
-            except (OSError,s.sqlite3.Error):print("Media cleanup failed, retry scheduled")
+            except (OSError,s.Errors):print("Media cleanup failed, retry scheduled")
     task=asyncio.create_task(sweep())
     try:yield
     finally:
@@ -68,6 +68,12 @@ def error(code,msg):
 @app.exception_handler(Problem)
 async def invalid(_,exc):
     return error(409,str(exc))
+
+async def database_unavailable(_,exc):
+    return error(503,"ارتباط با پایگاه داده موقتاً قطع شده است. دوباره تلاش کنید.")
+
+for db_error in s.Errors:
+    app.add_exception_handler(db_error,database_unavailable)
 
 @app.middleware("http")
 async def protect(req:Request,next_call):
@@ -131,7 +137,7 @@ class Edit(Model):
 @app.get("/api/me")
 def me(req:Request):
     u=s.account(token(req))
-    with s.db() as d:
+    with s.db(read=True) as d:
         return {"dev_sms":os.getenv("DEV_MAILBOX")=="1" and not accounts.configured("sms"),"legacy":os.getenv("ALLOW_LEGACY_LOGIN")=="1","google":google_login.enabled(),"user":u,"plans":b.plans(d),"quotes":{k:b.quote(d,u["id"] if u else "",k) for k in s.PLANS}}
 
 @app.post("/api/login")
@@ -161,7 +167,7 @@ def pay(data:Pay,owner=Depends(user)):
 
 @app.get("/api/jobs")
 def jobs(owner=Depends(user)):
-    with s.db() as d:
+    with s.db(read=True) as d:
         return [dict(row) for row in d.execute("SELECT id,name,created,state,progress,duration FROM jobs WHERE owner=? AND id NOT IN (SELECT job FROM parts) ORDER BY created DESC LIMIT 50",(owner,))]
 
 class NewProject(Model):
@@ -188,12 +194,12 @@ async def chunk(key:UUID,offset:int,req:Request,owner=Depends(user)):
 
 @app.get("/api/projects")
 def projects(owner=Depends(user)):
-    with s.db() as d:
+    with s.db(read=True) as d:
         return b.rows(d,"SELECT * FROM projects WHERE owner=? ORDER BY updated DESC,rowid DESC",(owner,))
 
 @app.get("/api/projects/{key}")
 def detail(key:UUID,owner=Depends(user)):
-    with s.db() as d:
+    with s.db(read=True) as d:
         item=p.get(d,owner,str(key))
         parts=b.rows(d,"""SELECT j.id,j.state,j.progress,a.offset,a.length FROM parts a JOIN jobs j ON a.job=j.id
                   WHERE a.project=? AND j.owner=? AND j.state!='failed' ORDER BY a.offset""",(str(key),owner))

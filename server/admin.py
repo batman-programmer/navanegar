@@ -74,7 +74,7 @@ def logout(req:Request,response:Response,role=Depends(staff)):
 def data(page:Literal["users","jobs","sales","logs","offers"],days:int=Query(30,ge=1,le=365),
          q:str=Query("",max_length=80),status:str=Query("",max_length=24),
          offset:int=Query(0,ge=0,le=10000000),role=Depends(staff)):
-    with s.db() as d:
+    with s.db(read=True) as d:
         report=b.report(d,days)
         args=dict(start=report["start"],now=report["now"],status=status,q="%"+q.strip()+"%",offset=offset)
         rows=b.rows(d,b.QUERIES[page]+" LIMIT 51 OFFSET :offset",args)
