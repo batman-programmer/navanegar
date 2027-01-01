@@ -97,22 +97,26 @@ jobs:
     environment: staging
     concurrency: navanegar-staging
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 5
+    permissions:
+      contents: write
     steps:
-      - name: Send manifest to restricted staging command
+      - name: Publish tested manifest for the server to pull
         env:
-          KEY: ${{ secrets.DEPLOY_KEY }}
-          HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          HOST: ${{ vars.DEPLOY_HOST }}
           MANIFEST: ${{ needs.images.outputs.manifest }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
-          [[ "$HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]+$ ]]
-          umask 077
+          [[ "$MANIFEST" == "$GITHUB_SHA "* ]]
           dir=$(mktemp -d)
-          trap 'rm -f "$dir/key" "$dir/known_hosts"' EXIT
-          printf '%s\n' "$KEY" > "$dir/key"
-          printf '%s\n' "$HOSTS" > "$dir/known_hosts"
-          printf '%s\n' "$MANIFEST" | ssh -T -i "$dir/key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" "navstage@$HOST" stage
+          tag="navanegar-stage-$GITHUB_SHA"
+          printf '%s\n' "$MANIFEST" > "$dir/manifest.txt"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern manifest.txt --output "$dir/existing.txt"
+            cmp "$dir/manifest.txt" "$dir/existing.txt"
+          else
+            gh release create "$tag" "$dir/manifest.txt" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Staging $GITHUB_SHA" --notes "Tested Docker image digests. The ArvanCloud server polls this manifest over HTTPS."
+          fi
+          echo "Manifest published. Server health is checked independently by the polling service." >> "$GITHUB_STEP_SUMMARY"
+          echo "Approval fingerprint: $(printf %s "$MANIFEST" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
