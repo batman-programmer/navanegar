@@ -1,3 +1,5 @@
+from check_postgres import require_test_database
+require_test_database()
 import tempfile,unittest
 from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor

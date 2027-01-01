@@ -1,5 +1,4 @@
 x-db: &db
-  DB_BACKEND: postgres
   PGHOST: ${PGHOST:?set PGHOST}
   PGPORT: ${PGPORT:-5432}
   PGDATABASE: ${PGDATABASE:?set PGDATABASE}
@@ -9,41 +8,25 @@ x-db: &db
 
 services:
   api:
+    extends: {file: compose.base.yaml, service: api}
     environment: *db
+    volumes: [local:/data]
     secrets: [pg_ca, pg_password]
   gateway:
-    build:
-      context: .
-      target: gateway
+    extends: {file: compose.base.yaml, service: gateway}
     environment:
       PGHOST: ${PGHOST:?set PGHOST}
       PGPORT: ${PGPORT:-5432}
-    volumes:
-      - pg_socket:/run/navpg
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    mem_limit: 96m
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "test", "-S", "/run/navpg/database.sock"]
-      interval: 3s
-      timeout: 2s
-      retries: 10
   worker:
+    extends: {file: compose.base.yaml, service: worker}
     depends_on:
-      gateway:
-        condition: service_healthy
-    command: ["python","pg_relay.py","worker","worker.py"]
-    init: true
-    environment:
-      <<: *db
-      PG_RELAY: "1"
+      gateway: {condition: service_healthy}
+    environment: *db
     secrets: [pg_ca, pg_password]
-    volumes:
-      - pg_socket:/run/navpg:ro
+    volumes: [local:/data]
 
 volumes:
+  local:
   pg_socket:
 secrets:
   pg_ca:

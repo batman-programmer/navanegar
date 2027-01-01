@@ -1,4 +1,3 @@
-CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY, applied TIMESTAMPTZ DEFAULT now());
 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,phone TEXT UNIQUE,plan TEXT,left_ms BIGINT,expires BIGINT,rowid BIGINT GENERATED ALWAYS AS IDENTITY);
 CREATE TABLE IF NOT EXISTS credentials(owner TEXT PRIMARY KEY,first TEXT,last TEXT,email TEXT UNIQUE,password TEXT,subject TEXT UNIQUE);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,owner TEXT,expires BIGINT);
@@ -26,3 +25,8 @@ total BIGINT DEFAULT 0,cursor BIGINT DEFAULT 0,target BIGINT DEFAULT 0,purge_at 
 CREATE INDEX IF NOT EXISTS projects_by_owner ON projects(owner,updated);
 CREATE TABLE IF NOT EXISTS parts(job TEXT PRIMARY KEY,project TEXT,"offset" BIGINT,length BIGINT);
 CREATE INDEX IF NOT EXISTS parts_by_project ON parts(project,"offset");
+CREATE INDEX IF NOT EXISTS queue_waiting ON jobs(created,rowid) WHERE state='queued';
+CREATE INDEX IF NOT EXISTS queue_scans ON projects(updated) WHERE state='pending';
+CREATE INDEX IF NOT EXISTS event_by_owner ON events(owner,ts);
+CREATE INDEX IF NOT EXISTS expires_media ON projects(purge_at);
+CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);

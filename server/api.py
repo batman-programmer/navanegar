@@ -19,7 +19,6 @@ if os.getenv("APP_ENV")!="development":
     raise RuntimeError("Demo disabled outside development")
 import accounts
 s.init()
-accounts.init()
 with s.db() as d:
     for row in d.execute("SELECT id FROM jobs WHERE state='upload'"):
         (s.ROOT/row[0]).unlink(missing_ok=True)
@@ -154,7 +153,7 @@ async def login(data:Login,req:Request,response:Response):
 @app.post("/api/logout")
 def logout(req:Request,response:Response):
     with s.db() as d:
-        row=d.execute("DELETE FROM sessions WHERE token=? RETURNING owner",(s.digest(token(req)),)).fetchone()
+        row=d.execute("DELETE FROM sessions WHERE token=%s RETURNING owner",(s.digest(token(req)),)).fetchone()
         if row:b.event(d,"user","خروج کاربر",row[0])
     response.delete_cookie("sid",secure=req.url.hostname!="127.0.0.1" or req.headers.get("origin","").startswith("https:"),httponly=True,samesite="strict")
     return {"ok":True}
@@ -168,7 +167,7 @@ def pay(data:Pay,owner=Depends(user)):
 @app.get("/api/jobs")
 def jobs(owner=Depends(user)):
     with s.db(read=True) as d:
-        return [dict(row) for row in d.execute("SELECT id,name,created,state,progress,duration FROM jobs WHERE owner=? AND id NOT IN (SELECT job FROM parts) ORDER BY created DESC LIMIT 50",(owner,))]
+        return [dict(row) for row in d.execute("SELECT id,name,created,state,progress,duration FROM jobs WHERE owner=%s AND id NOT IN (SELECT job FROM parts) ORDER BY created DESC LIMIT 50",(owner,))]
 
 class NewProject(Model):
     name:str=Field(max_length=166)
@@ -195,14 +194,14 @@ async def chunk(key:UUID,offset:int,req:Request,owner=Depends(user)):
 @app.get("/api/projects")
 def projects(owner=Depends(user)):
     with s.db(read=True) as d:
-        return b.rows(d,"SELECT * FROM projects WHERE owner=? ORDER BY updated DESC,rowid DESC",(owner,))
+        return b.rows(d,"SELECT * FROM projects WHERE owner=%s ORDER BY updated DESC,rowid DESC",(owner,))
 
 @app.get("/api/projects/{key}")
 def detail(key:UUID,owner=Depends(user)):
     with s.db(read=True) as d:
         item=p.get(d,owner,str(key))
         parts=b.rows(d,"""SELECT j.id,j.state,j.progress,a.offset,a.length FROM parts a JOIN jobs j ON a.job=j.id
-                  WHERE a.project=? AND j.owner=? AND j.state!='failed' ORDER BY a.offset""",(str(key),owner))
+                  WHERE a.project=%s AND j.owner=%s AND j.state!='failed' ORDER BY a.offset""",(str(key),owner))
         return {**item,**p.estimate(d,item),"parts":parts}
 
 @app.post("/api/projects/{key}/start")
@@ -216,7 +215,7 @@ def cancel(key:UUID,owner=Depends(user)):
         item=p.get(d,owner,str(key))
         if item['state']!='upload':raise Problem('ارسال قبلاً تکمیل شده است.')
         (s.ROOT/str(key)).unlink(missing_ok=True)
-        d.execute("DELETE FROM projects WHERE id=?",(str(key),))
+        d.execute("DELETE FROM projects WHERE id=%s",(str(key),))
     return {"ok":True}
 
 @app.get("/api/projects/{key}/download/{fmt}")
@@ -224,7 +223,7 @@ def combined(key:UUID,fmt:Literal["txt","srt"],owner=Depends(user)):
     with s.db() as d:
         item=p.get(d,owner,str(key))
         if not item['cursor']:raise Problem("هنوز بخشی آماده نیست.")
-        ids=b.rows(d,"SELECT a.job,a.offset FROM parts a JOIN jobs j ON a.job=j.id WHERE project=? AND j.owner=? AND state='ready' ORDER BY a.offset",(str(key),owner))
+        ids=b.rows(d,"SELECT a.job,a.offset FROM parts a JOIN jobs j ON a.job=j.id WHERE project=%s AND j.owner=%s AND state='ready' ORDER BY a.offset",(str(key),owner))
     def stream():
         i=0
         for part in ids:

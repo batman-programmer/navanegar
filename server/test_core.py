@@ -1,3 +1,5 @@
+from check_postgres import require_test_database
+require_test_database()
 import unittest,tempfile,wave,os
 from concurrent.futures import ThreadPoolExecutor
 import storage as s
@@ -15,7 +17,7 @@ class Test(unittest.TestCase):
 
     def job(self):
         k=s.reserve(self.a,"x","fa")
-        with s.db() as d: d.execute("UPDATE jobs SET state='queued' WHERE id=?",(k,))
+        with s.db() as d: d.execute("UPDATE jobs SET state='queued' WHERE id=%s",(k,))
         return s.claim()
 
     def test_access_and_edit(self):

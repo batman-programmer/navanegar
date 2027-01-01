@@ -1,3 +1,5 @@
+from check_postgres import require_test_database
+require_test_database()
 import unittest,tempfile,os
 from fastapi.testclient import TestClient
 tmp=tempfile.TemporaryDirectory()
@@ -118,7 +120,7 @@ class PasswordTests(unittest.TestCase):
         for _ in range(5):self.assertEqual(self.finish({**t,"code":"incorrect"},self.password),409)
         self.assertEqual(self.finish(t,self.password),409)
         t=self.start("recover",phone=phone)
-        with db() as d:d.execute("UPDATE challenges SET expires=0 WHERE id=?",(t["ticket"],))
+        with db() as d:d.execute("UPDATE challenges SET expires=0 WHERE id=%s",(t["ticket"],))
         self.assertEqual(self.finish(t,self.password),409)
         self.assertEqual(self.c.post("/api/auth/start",json=dict(purpose="recover",phone=phone)).status_code,429)
         api.rates.clear()
