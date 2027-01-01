@@ -1,0 +1,35 @@
+x-db: &db
+  PGHOST: ${PGHOST:?set PGHOST}
+  PGPORT: ${PGPORT:-5432}
+  PGDATABASE: ${PGDATABASE:?set PGDATABASE}
+  PGUSER: ${PGUSER:?set PGUSER}
+  PGSSLROOTCERT: /run/secrets/pg_ca
+  DB_PASSWORD_FILE: /run/secrets/pg_password
+
+services:
+  api:
+    extends: {file: compose.base.yaml, service: api}
+    environment: *db
+    volumes: [local:/data]
+    secrets: [pg_ca, pg_password]
+  gateway:
+    extends: {file: compose.base.yaml, service: gateway}
+    environment:
+      PGHOST: ${PGHOST:?set PGHOST}
+      PGPORT: ${PGPORT:-5432}
+  worker:
+    extends: {file: compose.base.yaml, service: worker}
+    depends_on:
+      gateway: {condition: service_healthy}
+    environment: *db
+    secrets: [pg_ca, pg_password]
+    volumes: [local:/data]
+
+volumes:
+  local:
+  pg_socket:
+secrets:
+  pg_ca:
+    file: ${PG_CA_FILE:?set PG_CA_FILE}
+  pg_password:
+    file: ${PG_PASSWORD_FILE:?set PG_PASSWORD_FILE}

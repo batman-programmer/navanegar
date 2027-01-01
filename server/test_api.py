@@ -1,3 +1,5 @@
+from check_postgres import require_test_database
+require_test_database()
 import unittest,tempfile,os
 from fastapi.testclient import TestClient
 tmp=tempfile.TemporaryDirectory()
@@ -113,12 +115,17 @@ class PasswordTests(unittest.TestCase):
 
     def test_phone_only(self):
         phone="09000009012"
-        self.assertEqual(self.finish(self.start("register",phone=phone),self.password),200)
+        ticket=self.start("register",phone=phone)
+        with db(read=True) as d:
+            stored=d.execute("SELECT proof FROM challenges WHERE id=%s",(ticket["ticket"],)).fetchone()[0]
+        self.assertRegex(stored,r"^[0-9a-f]{64}$")
+        self.assertEqual(stored,api.accounts.proof(ticket["ticket"],ticket["code"],ticket["mailcode"]))
+        self.assertEqual(self.finish(ticket,self.password),200)
         t=self.start("recover",phone=phone)
         for _ in range(5):self.assertEqual(self.finish({**t,"code":"incorrect"},self.password),409)
         self.assertEqual(self.finish(t,self.password),409)
         t=self.start("recover",phone=phone)
-        with db() as d:d.execute("UPDATE challenges SET expires=0 WHERE id=?",(t["ticket"],))
+        with db() as d:d.execute("UPDATE challenges SET expires=0 WHERE id=%s",(t["ticket"],))
         self.assertEqual(self.finish(t,self.password),409)
         self.assertEqual(self.c.post("/api/auth/start",json=dict(purpose="recover",phone=phone)).status_code,429)
         api.rates.clear()

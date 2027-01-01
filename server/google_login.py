@@ -27,8 +27,8 @@ def start(req:Request):
     challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     browser=secrets.token_urlsafe(32)
     with s.db() as d:
-        d.execute("DELETE FROM oauth WHERE expires<=?",(s.now(),))
-        d.execute("INSERT INTO oauth VALUES(?,?,?,?)",(s.digest(state),s.digest(browser),verifier,s.now()+600))
+        d.execute("DELETE FROM oauth WHERE expires<=%s",(s.now(),))
+        d.execute("INSERT INTO oauth VALUES(%s,%s,%s,%s)",(s.digest(state),s.digest(browser),verifier,s.now()+600))
     args=dict(client_id=client,redirect_uri=callback(req),response_type="code",scope="openid email",
               state=state,code_challenge=challenge,code_challenge_method="S256",prompt="select_account")
     res=JSONResponse({"url":"https://accounts.google.com/o/oauth2/v2/auth?"+urlencode(args)})
@@ -54,7 +54,7 @@ def finish(req:Request,state:str="",code:str=""):
     result=RedirectResponse("/#login/google-error",303)
     if enabled() and state and code and len(code)<4096:
         with s.db() as d:
-            row=d.execute("DELETE FROM oauth WHERE state=? AND browser=? AND expires>? RETURNING verifier",
+            row=d.execute("DELETE FROM oauth WHERE state=%s AND browser=%s AND expires>%s RETURNING verifier",
                    (s.digest(state),s.digest(req.cookies.get("gflow","")),s.now())).fetchone()
         if row:
             try:

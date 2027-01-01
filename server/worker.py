@@ -12,12 +12,12 @@ def run(job):
         nonlocal last
         if percent>last:
             with s.db() as d:
-                d.execute("UPDATE jobs SET progress=? WHERE id=?",(percent,key))
+                d.execute("UPDATE jobs SET progress=%s WHERE id=%s",(percent,key))
             last=percent
     signal.alarm(900)
     try:
         with s.db() as d:
-            part=d.execute("SELECT * FROM parts WHERE job=?",(key,)).fetchone()
+            part=d.execute("SELECT * FROM parts WHERE job=%s",(key,)).fetchone()
             if part:
                 projects.b.check(d,job['owner'])
         if part:
@@ -28,7 +28,7 @@ def run(job):
         else:samples=decode(source,audio)
         ms=max(1,round(samples/16))
         with s.db() as d:
-            if d.execute("SELECT left_ms FROM users WHERE id=?",(job["owner"],)).fetchone()[0]<ms:
+            if d.execute("SELECT left_ms FROM users WHERE id=%s",(job["owner"],)).fetchone()[0]<ms:
                 raise Problem("اعتبار کافی نیست. فایل کوتاه‌تری انتخاب کنید یا اشتراک بخرید.")
         try:
             rows=transcribe(audio,samples,job["lang"],update)
@@ -47,7 +47,7 @@ def run(job):
         message=str(e) if isinstance(e,Problem) else "تبدیل انجام نشد. مدل و وضعیت پردازشگر را بررسی کنید."
         with s.db() as d:
             (s.ROOT/(key+'.mp3')).unlink(missing_ok=True)
-            if d.execute("SELECT 1 FROM jobs WHERE id=?",(key,)).fetchone():projects.fail(d,key,message+" اعتبار این بخش کسر نشد.")
+            if d.execute("SELECT 1 FROM jobs WHERE id=%s",(key,)).fetchone():projects.fail(d,key,message+" اعتبار این بخش کسر نشد.")
     finally:
         signal.alarm(0)
         source.unlink(missing_ok=True)
@@ -71,7 +71,7 @@ if __name__=="__main__":
         if not job:
             with s.db() as d:
                 row=d.execute("SELECT id FROM projects WHERE state='pending' ORDER BY updated LIMIT 1").fetchone()
-                if row:d.execute("UPDATE projects SET state='scanning' WHERE id=?",(row[0],))
+                if row:d.execute("UPDATE projects SET state='scanning' WHERE id=%s",(row[0],))
             if row:
                 projects.measure(row[0])
                 scan=False
