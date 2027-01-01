@@ -31,14 +31,14 @@ jobs:
           sudo apt-get install -y ffmpeg
           sudo mkdir -p /static
           sudo touch /static/index.html
-          pip install "psycopg[binary,pool]>=3.2.6,<3.4" "fastapi>=0.120,<1" "httpx>=0.28,<0.29"
+          pip install "moto[s3]>=5,<6" "boto3>=1.36,<2" "psycopg[binary,pool]>=3.2.6,<3.4" "fastapi>=0.120,<1" "httpx>=0.28,<0.29"
           docker compose -f compose.yaml config --quiet
           API_IMAGE=nav-api WORKER_IMAGE=nav-worker GATEWAY_IMAGE=nav-gateway docker compose -f compose.postgres.yaml -f compose.images.yaml config --quiet
           docker compose -f compose.yaml up -d --wait postgres gateway
           docker compose -f compose.yaml exec -T postgres bash -ec 'PGPASSWORD="$(cat /run/localdb/password)" psql -h 127.0.0.1 -U navanegar_app -d navanegar -v ON_ERROR_STOP=1 -c "SELECT 1"'
           python -m unittest discover -s deploy -v
           cd server
-          python -m unittest -v test_runtime
+          python -m unittest -v test_runtime test_object_store
           python check_postgres.py
         env:
           PUBLIC_HOST: nava-negar.ir

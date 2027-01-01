@@ -30,3 +30,12 @@ CREATE INDEX IF NOT EXISTS queue_scans ON projects(updated) WHERE state='pending
 CREATE INDEX IF NOT EXISTS event_by_owner ON events(owner,ts);
 CREATE INDEX IF NOT EXISTS expires_media ON projects(purge_at);
 CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
+
+-- Survives project deletion so that a failed remote purge can be retried.
+CREATE TABLE IF NOT EXISTS media_objects(
+    name TEXT PRIMARY KEY, project TEXT NOT NULL, bucket TEXT NOT NULL,
+    uploaded BOOLEAN NOT NULL DEFAULT FALSE, evicted BOOLEAN NOT NULL DEFAULT FALSE,
+    retry_at BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS media_by_project ON media_objects(project);
+CREATE INDEX IF NOT EXISTS media_pending ON media_objects(bucket,retry_at) WHERE NOT uploaded;

@@ -3,7 +3,11 @@ services:
     build:
       context: .
       target: api
+    env_file:
+      - path: ${NAV_S3_ENV_FILE:-./.s3-disabled.env}
+        required: false
     environment:
+      NAV_S3_REQUIRED: "${NAV_S3_ENV_FILE:+1}"
       APP_ENV: development
       DEV_MAILBOX: "1"
       ALLOW_LEGACY_LOGIN: "1"

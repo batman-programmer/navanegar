@@ -54,6 +54,9 @@ def append(owner,key,offset,data):
             f.truncate()
         state='pending' if end==p['size'] else 'upload'
         d.execute("UPDATE projects SET received=%s,updated=%s,state=%s WHERE id=%s",(end,s.now(),state,key))
+        if state=='pending' and os.getenv("S3_BUCKET"):
+            d.execute("INSERT INTO media_objects(name,project,bucket) VALUES(%s,%s,%s)",
+                      (key,key,os.environ["S3_BUCKET"]))
         if state=='pending':b.event(d,'user','ارسال کامل',owner,key)
         return end
 
@@ -107,6 +110,9 @@ def complete(d,job,ms):
     p=get(d,job["owner"],part["project"])
     if p['state']!='active' or part['offset']!=p['cursor']:raise Problem("وضعیت پروژه تغییر کرد.")
     d.execute("UPDATE projects SET purge_at=coalesce(purge_at,%s) WHERE id=%s",(s.now()+KEEP,p["id"]))
+    d.execute("""INSERT INTO media_objects(name,project,bucket)
+                 SELECT %s,project,bucket FROM media_objects WHERE name=%s""",
+              (job["id"]+".mp3",p["id"]))
     p['cursor']+=part['length']
     state='done' if p['cursor']>=p['total'] else 'quote'
     if p['cursor']<p['target']:
@@ -139,11 +145,18 @@ def cleanup():
             for part in d.execute("SELECT job FROM parts WHERE project=%s",(key,)).fetchall():
                 erase(d,part[0])
             (s.ROOT/key).unlink(missing_ok=True)
+            d.execute("UPDATE media_objects SET retry_at=0 WHERE project=%s",(key,))
             d.execute("DELETE FROM projects WHERE id=%s",(key,))
         for row in d.execute("""SELECT id FROM jobs WHERE state IN ('ready','failed') AND created<=%s
               AND NOT EXISTS(SELECT 1 FROM parts WHERE job=jobs.id)""",(now-KEEP+60,)).fetchall():
             erase(d,row[0])
-        for row in d.execute("SELECT id FROM projects WHERE state='done'"):
+        # Recover an interrupted unlink after commit. Remote deletion is retried by the API.
+        for row in d.execute("""SELECT name FROM media_objects WHERE uploaded AND name<>project
+                                AND NOT evicted"""):
+            (s.ROOT/row[0]).unlink(missing_ok=True)
+            d.execute("UPDATE media_objects SET evicted=TRUE WHERE name=%s",(row[0],))
+        for row in d.execute("""SELECT id FROM projects WHERE state='done' AND NOT EXISTS
+                (SELECT 1 FROM media_objects m WHERE m.name=projects.id AND NOT m.uploaded)"""):
             (s.ROOT/row[0]).unlink(missing_ok=True)
 
 def measure(key):
