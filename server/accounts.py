@@ -125,8 +125,9 @@ def send(ticket,items):
             d.execute("DELETE FROM challenges WHERE id=%s",(ticket,))
             b.event(d,"system","خطا در ارسال کد تأیید")
 
-def proof(ticket,code,mailcode):
-    return hmac.digest(key,(ticket+"|"+code+"|"+mailcode).encode(),"sha256")
+def proof(ticket,code,mailcode) -> str:
+    # challenges.proof is TEXT. Compare the same ASCII representation after retrieval.
+    return hmac.digest(key,(ticket+"|"+code+"|"+mailcode).encode(),"sha256").hex()
 
 @router.post("/start")
 def start(data:Start,req:Request,bg:BackgroundTasks):
