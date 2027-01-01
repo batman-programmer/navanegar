@@ -47,7 +47,7 @@ def session(req):
     return s.digest(req.cookies.get("nv_staff",""))
 def staff(req:Request):
     with s.db() as d:
-        r=d.execute("SELECT role FROM console WHERE token=? AND expires>?",(session(req),s.now())).fetchone()
+        r=d.execute("SELECT role FROM console WHERE token=%s AND expires>%s",(session(req),s.now())).fetchone()
         if not r:raise HTTPException(401,"ورود مدیر لازم است.")
         return r[0]
 def owner(role=Depends(staff)):
@@ -65,7 +65,7 @@ def login(data:Login,req:Request,response:Response):
 @router.post("/logout")
 def logout(req:Request,response:Response,role=Depends(staff)):
     with s.db() as d:
-        d.execute("DELETE FROM console WHERE token=?",(session(req),))
+        d.execute("DELETE FROM console WHERE token=%s",(session(req),))
         b.event(d,role,"خروج مدیر")
     response.delete_cookie("nv_staff",path="/api/admin")
     return {"ok":True}
@@ -77,7 +77,7 @@ def data(page:Literal["users","jobs","sales","logs","offers"],days:int=Query(30,
     with s.db(read=True) as d:
         report=b.report(d,days)
         args=dict(start=report["start"],now=report["now"],status=status,q="%"+q.strip()+"%",offset=offset)
-        rows=b.rows(d,b.QUERIES[page]+" LIMIT 51 OFFSET :offset",args)
+        rows=b.rows(d,b.QUERIES[page]+" LIMIT 51 OFFSET %(offset)s",args)
         if role=="viewer":
             for row in rows:
                 if row.get("phone"):row["phone"]=row["phone"][:4]+"••••"+row["phone"][-3:]
@@ -93,7 +93,7 @@ def change(key:UUID,data:Change,role=Depends(owner)):
 def update(plan:Plan,data:Tariff,role=Depends(owner)):
     with s.db() as d:
         _,m,p=b.plans(d)[plan]
-        d.execute("UPDATE tariffs SET minutes=?,price=? WHERE plan=?",(data.minutes,data.price,plan))
+        d.execute("UPDATE tariffs SET minutes=%s,price=%s WHERE plan=%s",(data.minutes,data.price,plan))
         b.event(d,role,"ویرایش تعرفه",info=f"{plan} · {m}/{p} → {data.minutes}/{data.price}")
     return {"ok":True}
 
@@ -104,7 +104,7 @@ def create(data:Offer,role=Depends(owner)):
 @router.post("/offers/{key}")
 def toggle(key:UUID,data:Toggle,role=Depends(owner)):
     with s.db() as d:
-        if not d.execute("UPDATE offers SET enabled=? WHERE id=?",(int(data.enabled),str(key))).rowcount:
+        if not d.execute("UPDATE offers SET enabled=%s WHERE id=%s",(int(data.enabled),str(key))).rowcount:
             raise Problem("تخفیف پیدا نشد.")
         b.event(d,role,"فعال‌سازی تخفیف" if data.enabled else "توقف تخفیف",info=str(key))
     return {"ok":True}

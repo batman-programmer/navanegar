@@ -13,16 +13,9 @@ slots=threading.Semaphore(2)
 phone_pattern=r"09[0-9]{9}"
 email_pattern=r"[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}"
 
-def init():
-    if s.POSTGRES:return
-    with s.db() as d:
-        d.executescript("""
-        CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY,purpose TEXT,owner TEXT,target TEXT,proof TEXT,expires INTEGER,tries INTEGER);
-        """)
-
 def cleanup():
     with s.db() as d:
-        d.execute("DELETE FROM challenges WHERE expires<=?",(s.now(),))
+        d.execute("DELETE FROM challenges WHERE expires<=%s",(s.now(),))
     for f in mailbox.glob("nav-otp-*"):
         if f.exists() and f.stat().st_mtime<=s.now()-120:f.unlink(missing_ok=True)
 
@@ -48,8 +41,8 @@ def policy(password,confirm,*fields):
 def session(d,owner,req,res):
     b.check(d,owner)
     raw=secrets.token_urlsafe(32)
-    d.execute("DELETE FROM sessions WHERE expires<=? OR token=?",(s.now(),s.digest(req.cookies.get("sid",""))))
-    d.execute("INSERT INTO sessions VALUES(?,?,?)",(s.digest(raw),owner,s.now()+86400))
+    d.execute("DELETE FROM sessions WHERE expires<=%s OR token=%s",(s.now(),s.digest(req.cookies.get("sid",""))))
+    d.execute("INSERT INTO sessions VALUES(%s,%s,%s)",(s.digest(raw),owner,s.now()+86400))
     b.event(d,"user","ورود با رمز",owner)
     res.set_cookie("sid",raw,httponly=True,samesite="strict",max_age=86400,secure=req.headers.get("origin","").startswith("https:"))
 
@@ -90,11 +83,11 @@ def login(data:Login,req:Request,res:Response):
     name=data.identifier.strip().lower()
     limit(req,"login"+name,5)
     with s.db() as d:
-        row=d.execute("SELECT c.owner,c.password FROM credentials c JOIN users u ON u.id=c.owner WHERE (u.phone=? OR c.email=?) AND c.password IS NOT NULL",(name,name)).fetchone()
+        row=d.execute("SELECT c.owner,c.password FROM credentials c JOIN users u ON u.id=c.owner WHERE (u.phone=%s OR c.email=%s) AND c.password IS NOT NULL",(name,name)).fetchone()
     value=password_hash(data.password,row[1].split(":")[0] if row else None)
     if not row or not hmac.compare_digest(value,row[1]):raise Problem("شماره، ایمیل یا رمز عبور درست نیست.")
     with s.db() as d:
-        if not d.execute("SELECT 1 FROM credentials WHERE owner=? AND password=?",tuple(row)).fetchone():raise Problem("دوباره وارد شوید.")
+        if not d.execute("SELECT 1 FROM credentials WHERE owner=%s AND password=%s",tuple(row)).fetchone():raise Problem("دوباره وارد شوید.")
         session(d,row[0],req,res)
     return {"ok":True}
 
@@ -129,7 +122,7 @@ def send(ticket,items):
         for item in items:deliver(*item,ticket)
     except Exception:
         with s.db() as d:
-            d.execute("DELETE FROM challenges WHERE id=?",(ticket,))
+            d.execute("DELETE FROM challenges WHERE id=%s",(ticket,))
             b.event(d,"system","خطا در ارسال کد تأیید")
 
 def proof(ticket,code,mailcode):
@@ -161,13 +154,13 @@ def start(data:Start,req:Request,bg:BackgroundTasks):
         raise Problem("ارسال کد فعلاً در دسترس نیست. با پشتیبانی تماس بگیرید.")
     with s.db() as d:
         if recover:
-            row=d.execute("SELECT c.owner FROM credentials c JOIN users u ON u.id=c.owner WHERE (u.phone=? OR c.email=?) AND c.password IS NOT NULL",(phone,email)).fetchone()
+            row=d.execute("SELECT c.owner FROM credentials c JOIN users u ON u.id=c.owner WHERE (u.phone=%s OR c.email=%s) AND c.password IS NOT NULL",(phone,email)).fetchone()
             owner=row[0] if row else ""
-        elif d.execute("SELECT 1 FROM users WHERE phone=? UNION SELECT 1 FROM credentials WHERE email=?",(phone,email)).fetchone():
+        elif d.execute("SELECT 1 FROM users WHERE phone=%s UNION SELECT 1 FROM credentials WHERE email=%s",(phone,email)).fetchone():
             raise Problem("شماره یا ایمیل قبلاً استفاده شده است. وارد شوید یا رمز را بازیابی کنید.")
         if owner or not recover:
-            d.execute("DELETE FROM challenges WHERE expires<=? OR (purpose=? AND target=?)",(s.now(),data.purpose,phone+"|"+email))
-            d.execute("INSERT INTO challenges VALUES(?,?,?,?,?,?,5)",(ticket,data.purpose,owner,phone+"|"+email,proof(ticket,code,mailcode),s.now()+120))
+            d.execute("DELETE FROM challenges WHERE expires<=%s OR (purpose=%s AND target=%s)",(s.now(),data.purpose,phone+"|"+email))
+            d.execute("INSERT INTO challenges VALUES(%s,%s,%s,%s,%s,%s,5)",(ticket,data.purpose,owner,phone+"|"+email,proof(ticket,code,mailcode),s.now()+120))
             bg.add_task(send,ticket,items)
     return dict(ticket=ticket,dev=missing,preview={ch:v for ch,_,v in items if ch in missing and not recover})
 
@@ -175,9 +168,9 @@ def start(data:Start,req:Request,bg:BackgroundTasks):
 def finish(data:Finish,req:Request,res:Response):
     limit(req,"verify"+data.ticket,10)
     with s.db() as d:
-        row=d.execute("SELECT * FROM challenges WHERE id=? AND expires>? AND tries>0",(data.ticket,s.now())).fetchone()
+        row=d.execute("SELECT * FROM challenges WHERE id=%s AND expires>%s AND tries>0",(data.ticket,s.now())).fetchone()
         valid=row and hmac.compare_digest(row["proof"],proof(data.ticket,data.code,data.mailcode))
-        if row and not valid:d.execute("UPDATE challenges SET tries=tries-1 WHERE id=?",(data.ticket,))
+        if row and not valid:d.execute("UPDATE challenges SET tries=tries-1 WHERE id=%s",(data.ticket,))
     if not valid:raise Problem("کد نادرست یا منقضی است. پس از ۵ تلاش یا ۲ دقیقه کد جدید بگیرید.")
     owner=row["owner"]
     phone,email=row["target"].split("|")
@@ -192,24 +185,24 @@ def finish(data:Finish,req:Request,res:Response):
             owner=s.uid()
         else:
             with s.db() as d:
-                first,last,phone,email=d.execute("SELECT first,last,phone,coalesce(email,'') FROM credentials JOIN users ON owner=id WHERE owner=?",(owner,)).fetchone()
+                first,last,phone,email=d.execute("SELECT first,last,phone,coalesce(email,'') FROM credentials JOIN users ON owner=id WHERE owner=%s",(owner,)).fetchone()
         policy(data.password,data.confirm,first,last,phone,email.split("@")[0])
         hashed=password_hash(data.password)
     try:
         with s.db() as d:
-            if not d.execute("DELETE FROM challenges WHERE id=? AND expires>? AND tries>0",(data.ticket,s.now())).rowcount:raise Problem("کد جدید بگیرید.")
+            if not d.execute("DELETE FROM challenges WHERE id=%s AND expires>%s AND tries>0",(data.ticket,s.now())).rowcount:raise Problem("کد جدید بگیرید.")
             if purpose=="recover":
-                d.execute("UPDATE credentials SET password=? WHERE owner=?",(hashed,owner))
-                d.execute("DELETE FROM sessions WHERE owner=?",(owner,))
-                d.execute("DELETE FROM challenges WHERE owner=?",(owner,))
+                d.execute("UPDATE credentials SET password=%s WHERE owner=%s",(hashed,owner))
+                d.execute("DELETE FROM sessions WHERE owner=%s",(owner,))
+                d.execute("DELETE FROM challenges WHERE owner=%s",(owner,))
                 b.event(d,"user","بازیابی رمز عبور",owner)
             elif purpose=="google":
-                d.execute("INSERT INTO credentials(owner,subject) SELECT id,phone FROM users WHERE id=? AND phone LIKE 'google-%'",(owner,))
-                d.execute("UPDATE users SET phone=? WHERE id=?",(phone,owner))
+                d.execute("INSERT INTO credentials(owner,subject) SELECT id,phone FROM users WHERE id=%s AND phone LIKE 'google-%%'",(owner,))
+                d.execute("UPDATE users SET phone=%s WHERE id=%s",(phone,owner))
                 b.event(d,"user","تکمیل شماره گوگل",owner)
             else:
-                d.execute("INSERT INTO users(id,phone,plan,left_ms,expires) VALUES(?,?,'free',600000,?)",(owner,phone,s.now()+s.MONTH))
-                d.execute("INSERT INTO credentials VALUES(?,?,?,?,?,NULL)",(owner,first,last,email or None,hashed))
+                d.execute("INSERT INTO users(id,phone,plan,left_ms,expires) VALUES(%s,%s,'free',600000,%s)",(owner,phone,s.now()+s.MONTH))
+                d.execute("INSERT INTO credentials VALUES(%s,%s,%s,%s,%s,NULL)",(owner,first,last,email or None,hashed))
                 session(d,owner,req,res)
     except s.IntegrityError:raise Problem("این شماره یا ایمیل قبلاً ثبت شده است.")
     return {"ok":True}
